@@ -79,8 +79,8 @@ export interface AvailabilityAudit {
   id: string;
   productId: string;
   productName: string;
-  stock: number;
-  price: number;
+  stock: number | null;
+  price: number | null;
   status: 'available' | 'unavailable' | 'not_found';
   createdAt: string;
 }
@@ -89,6 +89,7 @@ export interface AvailabilityAuditRepository {
   insert(audit: AvailabilityAudit): Promise<void>;
   findByProductId(productId: string, limit?: number): Promise<AvailabilityAudit[]>;
   findRecent(limit?: number): Promise<AvailabilityAudit[]>;
+  countByStatus(status: AvailabilityAudit['status'], since?: Date): Promise<number>;
 }
 
 // Error types

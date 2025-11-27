@@ -24,6 +24,7 @@ describe('InventoryGateway', () => {
       insert: jest.fn().mockResolvedValue(undefined),
       findByProductId: jest.fn(),
       findRecent: jest.fn(),
+      countByStatus: jest.fn(),
     };
 
     mockLoader.getSnapshot.mockReturnValue({

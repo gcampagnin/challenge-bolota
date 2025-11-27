@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AuthProvider } from '@/contexts/auth-context';
 import { LoginPage } from '@/components/auth/login-page';
@@ -109,13 +109,20 @@ describe('LoginPage', () => {
     expect(screen.getByText('Entrando...')).toBeInTheDocument();
     expect(screen.getByRole('button')).toBeDisabled();
 
-    // Resolve to prevent test hanging
-    resolvePromise!({
-      ok: true,
-      json: async () => ({
-        token: 'test-token',
-        user: { id: '1', username: 'vet1', name: 'Dr. Vet', role: 'veterinary' },
-      }),
+    // Resolve the promise and wait for state updates to complete
+    await act(async () => {
+      resolvePromise!({
+        ok: true,
+        json: async () => ({
+          token: 'test-token',
+          user: { id: '1', username: 'vet1', name: 'Dr. Vet', role: 'veterinary' },
+        }),
+      });
+    });
+
+    // Wait for loading state to be cleared
+    await waitFor(() => {
+      expect(screen.queryByText('Entrando...')).not.toBeInTheDocument();
     });
   });
 });
