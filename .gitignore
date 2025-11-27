@@ -1,0 +1,44 @@
+# Exclude task and template directories
+tasks/
+templates/
+perguntas-prd.md
+prompt-base.md
+.cursor/
+
+# Node modules
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+build/
+**/build/
+
+# Environment files
+.env
+.env.local
+.env.production
+.env.test
+**/.env*
+
+# Logs
+*.log
+npm-debug.log*
+**/*.log
+
+# OS files
+.DS_Store
+.vscode/
+.idea/
+
+# Coverage
+coverage/
+**/coverage/
+
+# Database files (if needed)
+*.db
+*.sqlite
+**/data/*.db
+**/data/*.sqlite
+
