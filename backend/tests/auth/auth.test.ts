@@ -9,9 +9,9 @@ describe('Auth routes', () => {
   let app: Express;
   let database: DatabaseConnection;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     const config = buildConfig();
-    app = createApp(config);
+    app = await createApp(config, { skipInventoryInit: true });
     database = app.locals.database as DatabaseConnection;
   });
 

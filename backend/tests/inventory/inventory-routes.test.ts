@@ -1,0 +1,223 @@
+import fs from 'fs';
+import path from 'path';
+import request from 'supertest';
+import { Express } from 'express';
+import { createApp } from '../../src/app';
+import { buildConfig } from '../../src/config';
+import { closeDatabaseConnection, DatabaseConnection } from '../../src/infra/persistence/sqlite/sqlite-client';
+import { InventoryLoader } from '../../src/modules/integrations/inventory';
+
+describe('Inventory routes', () => {
+  let app: Express;
+  let database: DatabaseConnection;
+  let inventoryLoader: InventoryLoader | undefined;
+  let internalToken: string;
+  let veterinaryToken: string;
+  const testCsvPath = path.join(__dirname, 'test-inventory.csv');
+
+  const createTestCsv = () => {
+    fs.writeFileSync(
+      testCsvPath,
+      `id,descricao,preco,estoque
+1001,Amoxicilina 500mg (Antibiotico),25.90,150
+1002,Apoquel 5.4mg (Dermatologico),112.00,30
+1003,Simparic 80mg (Antipulgas),95.50,0
+1004,Dipirona Sodica Vet 20ml,12.90,200
+1005,Bravecto Transdermal (Gatos),180.00,12`,
+      'utf-8'
+    );
+  };
+
+  const cleanupTestCsv = () => {
+    if (fs.existsSync(testCsvPath)) {
+      fs.unlinkSync(testCsvPath);
+    }
+  };
+
+  beforeAll(async () => {
+    createTestCsv();
+
+    const config = buildConfig();
+    config.inventoryCsvPath = testCsvPath;
+    app = await createApp(config);
+    database = app.locals.database as DatabaseConnection;
+    inventoryLoader = app.locals.inventoryLoader as InventoryLoader | undefined;
+
+    // Get tokens for testing
+    const internalLogin = await request(app)
+      .post('/auth/login')
+      .send({ username: 'internal@example.com', password: 'internal123' });
+    internalToken = internalLogin.body.token;
+
+    const vetLogin = await request(app)
+      .post('/auth/login')
+      .send({ username: 'vet@example.com', password: 'vet123' });
+    veterinaryToken = vetLogin.body.token;
+  });
+
+  afterAll(async () => {
+    // Stop the inventory loader to clear the scheduled reload timer
+    if (inventoryLoader) {
+      inventoryLoader.stop();
+    }
+    cleanupTestCsv();
+    if (database) {
+      await closeDatabaseConnection(database);
+    }
+  });
+
+  describe('GET /api/v1/inventory', () => {
+    it('should list all products for internal user', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory')
+        .set('Authorization', `Bearer ${internalToken}`)
+        .expect(200);
+
+      expect(response.body.items).toBeDefined();
+      expect(response.body.items.length).toBeGreaterThan(0);
+      expect(response.body.meta.totalCount).toBeGreaterThan(0);
+    });
+
+    it('should filter by name', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory?name=Amoxicilina')
+        .set('Authorization', `Bearer ${internalToken}`)
+        .expect(200);
+
+      expect(response.body.items).toHaveLength(1);
+      expect(response.body.items[0].name).toContain('Amoxicilina');
+    });
+
+    it('should filter by availableOnly=true', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory?availableOnly=true')
+        .set('Authorization', `Bearer ${internalToken}`)
+        .expect(200);
+
+      const hasZeroStock = response.body.items.some(
+        (item: { stock: number }) => item.stock === 0
+      );
+      expect(hasZeroStock).toBe(false);
+    });
+
+    it('should deny access for veterinary user', async () => {
+      await request(app)
+        .get('/api/v1/inventory')
+        .set('Authorization', `Bearer ${veterinaryToken}`)
+        .expect(403);
+    });
+
+    it('should deny access without authentication', async () => {
+      await request(app).get('/api/v1/inventory').expect(401);
+    });
+  });
+
+  describe('GET /api/v1/inventory/snapshot', () => {
+    it('should return snapshot info for internal user', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory/snapshot')
+        .set('Authorization', `Bearer ${internalToken}`)
+        .expect(200);
+
+      expect(response.body.loadedAt).toBeDefined();
+      expect(response.body.productCount).toBeGreaterThan(0);
+      expect(response.body.cacheStats).toBeDefined();
+    });
+
+    it('should deny access for veterinary user', async () => {
+      await request(app)
+        .get('/api/v1/inventory/snapshot')
+        .set('Authorization', `Bearer ${veterinaryToken}`)
+        .expect(403);
+    });
+  });
+
+  describe('POST /api/v1/inventory/reload', () => {
+    it('should reload inventory for internal user', async () => {
+      const response = await request(app)
+        .post('/api/v1/inventory/reload')
+        .set('Authorization', `Bearer ${internalToken}`)
+        .expect(200);
+
+      expect(response.body.success).toBe(true);
+      expect(response.body.message).toContain('reloaded');
+      expect(response.body.snapshot).toBeDefined();
+    });
+
+    it('should deny access for veterinary user', async () => {
+      await request(app)
+        .post('/api/v1/inventory/reload')
+        .set('Authorization', `Bearer ${veterinaryToken}`)
+        .expect(403);
+    });
+  });
+
+  describe('GET /api/v1/inventory/search/:name', () => {
+    it('should find product for veterinary user', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory/search/Amoxicilina')
+        .set('Authorization', `Bearer ${veterinaryToken}`)
+        .expect(200);
+
+      expect(response.body.found).toBe(true);
+      expect(response.body.available).toBe(true);
+      expect(response.body.product).toBeDefined();
+      expect(response.body.message).toContain('prescrição veterinária');
+    });
+
+    it('should find product for internal user', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory/search/Apoquel')
+        .set('Authorization', `Bearer ${internalToken}`)
+        .expect(200);
+
+      expect(response.body.found).toBe(true);
+      expect(response.body.available).toBe(true);
+    });
+
+    it('should return unavailable status for zero stock', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory/search/Simparic')
+        .set('Authorization', `Bearer ${veterinaryToken}`)
+        .expect(200);
+
+      expect(response.body.found).toBe(true);
+      expect(response.body.available).toBe(false);
+      expect(response.body.message).toContain('indisponível');
+    });
+
+    it('should return not found with alternatives', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory/search/ProductoInexistente')
+        .set('Authorization', `Bearer ${veterinaryToken}`)
+        .expect(200);
+
+      expect(response.body.found).toBe(false);
+      expect(response.body.message).toContain('não encontrado');
+      expect(response.body.alternatives).toBeDefined();
+    });
+
+    it('should deny access without authentication', async () => {
+      await request(app).get('/api/v1/inventory/search/Amoxicilina').expect(401);
+    });
+
+    it('should handle case-insensitive search', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory/search/AMOXICILINA')
+        .set('Authorization', `Bearer ${veterinaryToken}`)
+        .expect(200);
+
+      expect(response.body.found).toBe(true);
+    });
+
+    it('should handle partial name search', async () => {
+      const response = await request(app)
+        .get('/api/v1/inventory/search/Dipirona')
+        .set('Authorization', `Bearer ${veterinaryToken}`)
+        .expect(200);
+
+      expect(response.body.found).toBe(true);
+      expect(response.body.product.name).toContain('Dipirona');
+    });
+  });
+});

@@ -19,6 +19,7 @@ const envSchema = z.object({
   PUBMED_API_KEY: z.string().optional(),
   PUBMED_TIMEOUT_MS: z.coerce.number().int().positive().default(4000),
   PUBMED_MAX_RETRIES: z.coerce.number().int().nonnegative().default(2),
+  INVENTORY_CSV_PATH: z.string().default('../dados_produtos.csv'),
 });
 
 export interface EnvConfig {
@@ -31,6 +32,7 @@ export interface EnvConfig {
   pubmedApiKey?: string;
   pubmedTimeoutMs: number;
   pubmedMaxRetries: number;
+  inventoryCsvPath: string;
 }
 
 export const loadEnv = (): EnvConfig => {
@@ -52,5 +54,6 @@ export const loadEnv = (): EnvConfig => {
     pubmedApiKey: env.PUBMED_API_KEY,
     pubmedTimeoutMs: env.PUBMED_TIMEOUT_MS,
     pubmedMaxRetries: env.PUBMED_MAX_RETRIES,
+    inventoryCsvPath: env.INVENTORY_CSV_PATH,
   };
 };

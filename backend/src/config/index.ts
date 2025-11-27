@@ -10,6 +10,7 @@ export interface AppConfig {
   jwtExpiresIn: StringValue | number;
   databasePath: string;
   allowedUsers: AuthUserRecord[];
+  inventoryCsvPath: string;
 }
 
 export const buildConfig = (): AppConfig => {
@@ -22,5 +23,6 @@ export const buildConfig = (): AppConfig => {
     jwtExpiresIn: env.jwtExpiresIn,
     databasePath: env.databasePath,
     allowedUsers,
+    inventoryCsvPath: env.inventoryCsvPath,
   };
 };
