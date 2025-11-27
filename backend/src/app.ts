@@ -2,6 +2,7 @@ import cors from 'cors';
 import express, { Express } from 'express';
 import { AppConfig } from './config';
 import { createDatabaseConnection, DatabaseConnection } from './infra/persistence/sqlite/sqlite-client';
+import { createWebhookRepository, createWebhookDispatcher, WebhookDispatcher } from './infra/webhooks';
 import { errorHandler } from './middlewares/error-handler';
 import { requestLogger } from './middlewares/request-logger';
 import { AuthService } from './modules/auth/auth-service';
@@ -11,6 +12,7 @@ import {
   InventoryGatewayImpl,
   createAvailabilityAuditRepository,
 } from './modules/integrations/inventory';
+import { PubMedClient, createPubMedClient } from './modules/integrations/pubmed';
 import { createRootRouter } from './routes';
 
 export interface ApplicationContext {
@@ -19,10 +21,13 @@ export interface ApplicationContext {
   authService: AuthService;
   inventoryGateway?: InventoryGateway;
   inventoryLoader?: InventoryLoader;
+  pubMedClient?: PubMedClient;
+  webhookDispatcher?: WebhookDispatcher;
 }
 
 export interface CreateAppOptions {
   skipInventoryInit?: boolean;
+  skipPubMedInit?: boolean;
 }
 
 export const createApp = async (
@@ -36,6 +41,22 @@ export const createApp = async (
     users: config.allowedUsers,
   });
 
+  // Initialize webhook dispatcher
+  const webhookRepository = createWebhookRepository(database.instance);
+  const webhookDispatcher = createWebhookDispatcher(webhookRepository);
+
+  // Initialize PubMed client
+  let pubMedClient: PubMedClient | undefined;
+  if (!options.skipPubMedInit) {
+    pubMedClient = createPubMedClient({
+      apiKey: process.env.PUBMED_API_KEY,
+      timeoutMs: 4000,
+      maxRetries: 2,
+    });
+    console.log('PubMed client initialized successfully');
+  }
+
+  // Initialize inventory gateway
   let inventoryGateway: InventoryGateway | undefined;
   let inventoryLoader: InventoryLoader | undefined;
 
@@ -62,12 +83,24 @@ export const createApp = async (
   app.locals.authService = authService;
   app.locals.inventoryGateway = inventoryGateway;
   app.locals.inventoryLoader = inventoryLoader;
+  app.locals.pubMedClient = pubMedClient;
+  app.locals.webhookDispatcher = webhookDispatcher;
 
   app.use(cors());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(requestLogger);
-  app.use(createRootRouter({ config, authService, inventoryGateway }));
+
+  const { router, conversationService } = createRootRouter({
+    config,
+    authService,
+    inventoryGateway,
+    pubMedClient,
+    webhookDispatcher,
+  });
+  app.locals.conversationService = conversationService;
+  app.use(router);
+
   app.use((_req, res) => {
     res.status(404).json({ error: 'Route not found' });
   });

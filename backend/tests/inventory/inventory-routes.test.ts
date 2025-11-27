@@ -6,11 +6,13 @@ import { createApp } from '../../src/app';
 import { buildConfig } from '../../src/config';
 import { closeDatabaseConnection, DatabaseConnection } from '../../src/infra/persistence/sqlite/sqlite-client';
 import { InventoryLoader } from '../../src/modules/integrations/inventory';
+import { ConversationServiceImpl } from '../../src/modules/conversation';
 
 describe('Inventory routes', () => {
   let app: Express;
   let database: DatabaseConnection;
   let inventoryLoader: InventoryLoader | undefined;
+  let conversationService: ConversationServiceImpl | undefined;
   let internalToken: string;
   let veterinaryToken: string;
   const testCsvPath = path.join(__dirname, 'test-inventory.csv');
@@ -42,6 +44,7 @@ describe('Inventory routes', () => {
     app = await createApp(config);
     database = app.locals.database as DatabaseConnection;
     inventoryLoader = app.locals.inventoryLoader as InventoryLoader | undefined;
+    conversationService = app.locals.conversationService as ConversationServiceImpl | undefined;
 
     // Get tokens for testing
     const internalLogin = await request(app)
@@ -56,6 +59,10 @@ describe('Inventory routes', () => {
   });
 
   afterAll(async () => {
+    // Stop the conversation service to clear the state store cleanup timer
+    if (conversationService) {
+      conversationService.stop();
+    }
     // Stop the inventory loader to clear the scheduled reload timer
     if (inventoryLoader) {
       inventoryLoader.stop();

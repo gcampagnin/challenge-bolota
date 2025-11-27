@@ -2,18 +2,36 @@ import { Router } from 'express';
 import { AppConfig } from '../config';
 import { AuthService } from '../modules/auth/auth-service';
 import { InventoryGateway } from '../modules/integrations/inventory/types';
+import { PubMedClient } from '../modules/integrations/pubmed/types';
+import { WebhookDispatcher } from '../infra/webhooks/types';
 import { createAuthRouter } from './auth.routes';
 import { createHealthRouter } from './health.routes';
 import { createInventoryRouter } from './inventory.routes';
+import { createConversationRouter } from './conversation.routes';
 
 interface RouterDependencies {
   config: AppConfig;
   authService: AuthService;
   inventoryGateway?: InventoryGateway;
+  pubMedClient?: PubMedClient;
+  webhookDispatcher?: WebhookDispatcher;
 }
 
-export const createRootRouter = ({ config, authService, inventoryGateway }: RouterDependencies) => {
+interface RootRouterResult {
+  router: Router;
+  conversationService?: ReturnType<typeof createConversationRouter>['conversationService'];
+}
+
+export const createRootRouter = ({
+  config,
+  authService,
+  inventoryGateway,
+  pubMedClient,
+  webhookDispatcher,
+}: RouterDependencies): RootRouterResult => {
   const router = Router();
+  let conversationService: RootRouterResult['conversationService'];
+
   router.use(createHealthRouter(config));
   router.use('/auth', createAuthRouter(authService));
 
@@ -21,5 +39,16 @@ export const createRootRouter = ({ config, authService, inventoryGateway }: Rout
     router.use('/api/v1/inventory', createInventoryRouter({ authService, inventoryGateway }));
   }
 
-  return router;
+  if (pubMedClient && inventoryGateway) {
+    const conversationResult = createConversationRouter({
+      authService,
+      pubMedClient,
+      inventoryGateway,
+      webhookDispatcher,
+    });
+    router.use('/api/v1/messages', conversationResult.router);
+    conversationService = conversationResult.conversationService;
+  }
+
+  return { router, conversationService };
 };
