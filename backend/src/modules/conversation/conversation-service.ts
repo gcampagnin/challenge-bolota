@@ -4,6 +4,7 @@ import { InventoryGateway } from '../integrations/inventory/types';
 import { WebhookDispatcher, createWebhookEvent, trackWebhookOperation } from '../../infra/webhooks';
 import { IntentDetector } from './intent-detector';
 import { ConversationStateStore } from './conversation-state-store';
+import { generateMedicationExplanation } from './medication-explainer';
 import {
   RequestContext,
   ConversationInput,
@@ -103,11 +104,30 @@ export class ConversationServiceImpl {
           durationMs: duration,
         });
 
-        return this.buildNoResultsResponse(messageId, medicationName);
+        // Generate explanation even without articles
+        const medicationExplanation = generateMedicationExplanation(medicationName, evidence.articles, input.species);
+        const scientificContent = this.buildScientificContent(medicationName, medicationExplanation, evidence.articles);
+
+        // Store state for potential availability check even when no articles found
+        const state: ConversationState = {
+          messageId,
+          userId: ctx.userId ?? 'anonymous',
+          productName: medicationName,
+          scientificContent,
+          articles: evidence.articles,
+          createdAt: new Date(),
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 min TTL
+        };
+        this.stateStore.set(state);
+
+        return this.buildNoResultsResponse(messageId, medicationName, scientificContent);
       }
 
-      // Build scientific content
-      const scientificContent = this.buildScientificContent(medicationName, evidence.articles);
+      // Generate brief explanation about the medication based on PubMed articles
+      const medicationExplanation = generateMedicationExplanation(medicationName, evidence.articles, input.species);
+
+      // Build scientific content with explanation and articles
+      const scientificContent = this.buildScientificContent(medicationName, medicationExplanation, evidence.articles);
 
       // Store state for potential availability check
       const state: ConversationState = {
@@ -263,13 +283,36 @@ export class ConversationServiceImpl {
     this.stateStore.stop();
   }
 
-  private buildScientificContent(medicationName: string, articles: ScientificArticle[]): string {
-    const articleSummaries = articles
-      .slice(0, 3)
-      .map((article, index) => `${index + 1}. "${article.title}" - ${article.authors.join(', ')} (${article.publicationDate})`)
-      .join('\n');
+  private buildScientificContent(
+    medicationName: string,
+    explanation: string,
+    articles: ScientificArticle[]
+  ): string {
+    let content = `${explanation}\n\n`;
 
-    return `Encontrei informações científicas sobre ${medicationName}:\n\n${articleSummaries}`;
+    if (articles.length > 0) {
+      content += `Encontrei ${articles.length} artigo${articles.length > 1 ? 's' : ''} científico${articles.length > 1 ? 's' : ''} relevante${articles.length > 1 ? 's' : ''} no PubMed sobre ${medicationName}:\n\n`;
+
+      const articleList = articles
+        .slice(0, 5)
+        .map((article, index) => {
+          // Format article title (keep original but add context)
+          const title = article.title || 'Artigo sem título';
+          const authors = article.authors.length > 0
+            ? article.authors.slice(0, 3).join(', ') + (article.authors.length > 3 ? ' et al.' : '')
+            : 'Autores não disponíveis';
+          const date = article.publicationDate || 'Data não disponível';
+
+          return `${index + 1}. ${title}\n   Autores: ${authors}\n   Publicado em: ${date}`;
+        })
+        .join('\n\n');
+
+      content += articleList;
+    } else {
+      content += `Não foram encontrados artigos científicos específicos sobre ${medicationName} no PubMed no momento.`;
+    }
+
+    return content;
   }
 
   private buildScientificResponse(
@@ -293,12 +336,20 @@ export class ConversationServiceImpl {
     };
   }
 
-  private buildNoResultsResponse(messageId: string, searchTerm: string): ConversationResponse {
+  private buildNoResultsResponse(messageId: string, searchTerm: string, content?: string): ConversationResponse {
+    const defaultContent = `Não foram encontrados artigos científicos relevantes para "${searchTerm}" no PubMed. Você pode tentar reformular sua consulta ou utilizar termos mais específicos.`;
+
     return {
       messageId,
       type: 'scientific',
-      content: `Não foram encontrados artigos científicos relevantes para "${searchTerm}" no PubMed. Você pode tentar reformular sua consulta ou utilizar termos mais específicos.`,
+      content: content || defaultContent,
       articles: [],
+      followUp: {
+        question: 'Deseja consultar a disponibilidade e preço deste medicamento?',
+        productName: searchTerm,
+        messageId,
+      },
+      alert: REGULATORY_ALERT,
       timestamp: new Date().toISOString(),
     };
   }
