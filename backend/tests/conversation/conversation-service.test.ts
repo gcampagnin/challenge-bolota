@@ -109,7 +109,9 @@ describe('ConversationService', () => {
       expect(response.type).toBe('scientific');
       expect(response.articles).toHaveLength(0);
       expect(response.content).toContain('Não foram encontrados');
-      expect(response.followUp).toBeUndefined();
+      // followUp is now always included to allow inventory check
+      expect(response.followUp).toBeDefined();
+      expect(response.followUp?.question).toContain('disponibilidade');
     });
 
     it('should handle PubMed timeout error', async () => {

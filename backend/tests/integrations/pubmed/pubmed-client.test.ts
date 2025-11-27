@@ -89,7 +89,7 @@ describe('PubMedClient', () => {
         id: '12345',
         title: 'Amoxicillin use in veterinary medicine',
         authors: ['Smith J', 'Doe A'],
-        summary: 'Published in Vet Journal',
+        summary: 'Publicado em Vet Journal',
         publicationDate: '2023 Jan',
         link: 'https://pubmed.ncbi.nlm.nih.gov/12345/',
       });
@@ -116,24 +116,25 @@ describe('PubMedClient', () => {
         },
       };
 
-      mockHttpClient.get.mockResolvedValueOnce({ data: emptySearchResponse });
+      // Mock all search strategy attempts (Portuguese first, then veterinary+Portuguese, then any language)
+      mockHttpClient.get.mockResolvedValue({ data: emptySearchResponse });
 
       const result = await client.searchArticles(testContext, mockQuery);
 
       expect(result.articles).toHaveLength(0);
-      expect(mockHttpClient.get).toHaveBeenCalledTimes(1); // No summary call needed
     });
 
     it('should build search query with species filter', async () => {
-      mockHttpClient.get
-        .mockResolvedValueOnce({ data: { esearchresult: { count: '0', retmax: '0', retstart: '0', idlist: [] } } });
+      const emptySearchResponse = { esearchresult: { count: '0', retmax: '0', retstart: '0', idlist: [] } };
+      // Mock all search strategy attempts
+      mockHttpClient.get.mockResolvedValue({ data: emptySearchResponse });
 
       await client.searchArticles(testContext, { term: 'antibiotics', species: 'feline' });
 
-      const searchCall = mockHttpClient.get.mock.calls[0][0] as string;
-      // URL encoding may use %20 or + for spaces
-      expect(searchCall).toMatch(/cats%5BMeSH(%20|\+)Terms%5D/);
-      expect(searchCall).toContain('veterinary');
+      // Verify species filter is included in one of the search calls
+      const searchCalls = mockHttpClient.get.mock.calls.map(call => call[0] as string);
+      const hasSpeciesFilter = searchCalls.some(call => call.includes('cats%5BMeSH'));
+      expect(hasSpeciesFilter).toBe(true);
     });
 
     it('should limit articles to maximum of 5', async () => {
@@ -217,14 +218,16 @@ describe('PubMedClient', () => {
         esearchresult: { count: '0', retmax: '0', retstart: '0', idlist: [] },
       };
 
+      // First call times out, then retry succeeds, and subsequent strategy calls also succeed
       mockHttpClient.get
         .mockRejectedValueOnce(timeoutError)
-        .mockResolvedValueOnce({ data: successResponse });
+        .mockResolvedValue({ data: successResponse });
 
       const result = await client.searchArticles(testContext, mockQuery);
 
       expect(result.articles).toHaveLength(0);
-      expect(mockHttpClient.get).toHaveBeenCalledTimes(2);
+      // At least 2 calls: 1 timeout + 1 retry success
+      expect(mockHttpClient.get.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
 
     it('should throw after max retries on persistent timeout', async () => {
@@ -330,6 +333,8 @@ describe('Article normalization', () => {
   });
 
   it('should handle missing article fields gracefully', async () => {
+    const searchResponse = { esearchresult: { count: '1', retmax: '1', retstart: '0', idlist: ['999'] } };
+    const emptySearchResponse = { esearchresult: { count: '0', retmax: '0', retstart: '0', idlist: [] } };
     const responseWithMissingFields = {
       result: {
         uids: ['999'],
@@ -340,25 +345,32 @@ describe('Article normalization', () => {
       },
     };
 
+    // Mock search strategies in correct order:
+    // 1. First search (Portuguese, no veterinary) - finds article
+    // 2. Second search (Portuguese, with veterinary) - empty (need more results)
+    // 3. Third search (any language) - empty
+    // 4. Fetch summaries
     mockHttpClient.get
-      .mockResolvedValueOnce({
-        data: { esearchresult: { count: '1', retmax: '1', retstart: '0', idlist: ['999'] } },
-      })
-      .mockResolvedValueOnce({ data: responseWithMissingFields });
+      .mockResolvedValueOnce({ data: searchResponse })  // 1st search finds article
+      .mockResolvedValueOnce({ data: emptySearchResponse })  // 2nd search - empty
+      .mockResolvedValueOnce({ data: emptySearchResponse })  // 3rd search - empty
+      .mockResolvedValueOnce({ data: responseWithMissingFields });  // Summary fetch
 
     const result = await client.searchArticles(testContext, { term: 'test' });
 
     expect(result.articles[0]).toEqual({
       id: '999',
-      title: 'Untitled',
-      authors: ['Unknown author'],
-      summary: 'Published in Unknown journal',
-      publicationDate: 'Unknown date',
+      title: 'Artigo sem título',
+      authors: ['Autor não disponível'],
+      summary: 'Publicado em revista não especificada',
+      publicationDate: 'Data não disponível',
       link: 'https://pubmed.ncbi.nlm.nih.gov/999/',
     });
   });
 
   it('should generate correct PubMed link', async () => {
+    const searchResponse = { esearchresult: { count: '1', retmax: '1', retstart: '0', idlist: ['12345678'] } };
+    const emptySearchResponse = { esearchresult: { count: '0', retmax: '0', retstart: '0', idlist: [] } };
     const response = {
       result: {
         uids: ['12345678'],
@@ -372,11 +384,16 @@ describe('Article normalization', () => {
       },
     };
 
+    // Mock search strategies in correct order:
+    // 1. First search (Portuguese, no veterinary) - finds article
+    // 2. Second search (Portuguese, with veterinary) - empty (need more results)
+    // 3. Third search (any language) - empty
+    // 4. Fetch summaries
     mockHttpClient.get
-      .mockResolvedValueOnce({
-        data: { esearchresult: { count: '1', retmax: '1', retstart: '0', idlist: ['12345678'] } },
-      })
-      .mockResolvedValueOnce({ data: response });
+      .mockResolvedValueOnce({ data: searchResponse })  // 1st search finds article
+      .mockResolvedValueOnce({ data: emptySearchResponse })  // 2nd search - empty
+      .mockResolvedValueOnce({ data: emptySearchResponse })  // 3rd search - empty
+      .mockResolvedValueOnce({ data: response });  // Summary fetch
 
     const result = await client.searchArticles(testContext, { term: 'test' });
 
