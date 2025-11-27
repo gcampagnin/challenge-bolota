@@ -53,6 +53,8 @@ export const pubMedArticleSummarySchema = z.object({
   pubdate: z.string().optional().default(''),
   epubdate: z.string().optional().default(''),
   fulljournalname: z.string().optional().default(''),
+  abstract: z.string().optional(),
+  abstracttext: z.string().optional(),
 });
 
 export type PubMedArticleSummary = z.infer<typeof pubMedArticleSummarySchema>;
