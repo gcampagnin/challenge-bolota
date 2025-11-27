@@ -16,6 +16,9 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: expiresInSchema.default('1h'),
   DATABASE_PATH: z.string().default('data/app.db'),
   AUTH_USERS: z.string().optional(),
+  PUBMED_API_KEY: z.string().optional(),
+  PUBMED_TIMEOUT_MS: z.coerce.number().int().positive().default(4000),
+  PUBMED_MAX_RETRIES: z.coerce.number().int().nonnegative().default(2),
 });
 
 export interface EnvConfig {
@@ -25,6 +28,9 @@ export interface EnvConfig {
   jwtExpiresIn: StringValue | number;
   databasePath: string;
   authUsersRaw?: string;
+  pubmedApiKey?: string;
+  pubmedTimeoutMs: number;
+  pubmedMaxRetries: number;
 }
 
 export const loadEnv = (): EnvConfig => {
@@ -43,5 +49,8 @@ export const loadEnv = (): EnvConfig => {
     jwtExpiresIn: env.JWT_EXPIRES_IN as StringValue | number,
     databasePath: env.DATABASE_PATH,
     authUsersRaw: env.AUTH_USERS,
+    pubmedApiKey: env.PUBMED_API_KEY,
+    pubmedTimeoutMs: env.PUBMED_TIMEOUT_MS,
+    pubmedMaxRetries: env.PUBMED_MAX_RETRIES,
   };
 };

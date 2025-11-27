@@ -20,7 +20,6 @@ build/
 .env.local
 .env.production
 .env.test
-**/.env*
 
 # Logs
 *.log
@@ -41,4 +40,3 @@ coverage/
 *.sqlite
 **/data/*.db
 **/data/*.sqlite
-
