@@ -5,6 +5,7 @@ import { WebhookDispatcher, createWebhookEvent, trackWebhookOperation } from '..
 import { IntentDetector } from './intent-detector';
 import { ConversationStateStore } from './conversation-state-store';
 import { generateMedicationExplanation } from './medication-explainer';
+import { structuredLogger, conversationResponseLatencySeconds } from '../../infra/monitoring';
 import {
   RequestContext,
   ConversationInput,
@@ -52,9 +53,10 @@ export class ConversationServiceImpl {
     const messageId = generateMessageId();
     const startTime = Date.now();
 
-    console.log('Conversation message received', {
-      requestId: ctx.requestId,
-      messageId,
+    structuredLogger.info('Conversation message received', {
+      conversationId: messageId,
+      eventType: 'conversation_message_received',
+      userId: ctx.userId,
       messageLength: input.message.length,
       species: input.species,
     });
@@ -97,9 +99,11 @@ export class ConversationServiceImpl {
 
       // Handle case with no articles found
       if (evidence.articles.length === 0) {
-        console.log('No articles found', {
-          requestId: ctx.requestId,
-          messageId,
+        conversationResponseLatencySeconds.labels('scientific').observe(duration / 1000);
+        structuredLogger.info('No articles found', {
+          conversationId: messageId,
+          eventType: 'no_articles_found',
+          userId: ctx.userId,
           searchTerm: medicationName,
           durationMs: duration,
         });
@@ -141,20 +145,25 @@ export class ConversationServiceImpl {
       };
       this.stateStore.set(state);
 
-      console.log('Conversation message processed', {
-        requestId: ctx.requestId,
-        messageId,
+      conversationResponseLatencySeconds.labels('scientific').observe(duration / 1000);
+      structuredLogger.info('Conversation message processed', {
+        conversationId: messageId,
+        eventType: 'conversation_message_processed',
+        userId: ctx.userId,
         articlesFound: evidence.articles.length,
         durationMs: duration,
       });
 
       return this.buildScientificResponse(messageId, scientificContent, evidence.articles, medicationName);
     } catch (error) {
-      console.error('Conversation message handling failed', {
-        requestId: ctx.requestId,
-        messageId,
+      const errorDuration = Date.now() - startTime;
+      conversationResponseLatencySeconds.labels('error').observe(errorDuration / 1000);
+      structuredLogger.error('Conversation message handling failed', {
+        conversationId: messageId,
+        eventType: 'conversation_error',
+        userId: ctx.userId,
         error: error instanceof Error ? error.message : 'Unknown error',
-        durationMs: Date.now() - startTime,
+        durationMs: errorDuration,
       });
 
       return this.buildErrorResponse(messageId, error);
@@ -171,9 +180,10 @@ export class ConversationServiceImpl {
   ): Promise<AvailabilityResponse> {
     const startTime = Date.now();
 
-    console.log('Availability check initiated', {
-      requestId: ctx.requestId,
-      messageId: payload.messageId,
+    structuredLogger.info('Availability check initiated', {
+      conversationId: payload.messageId,
+      eventType: 'availability_check_initiated',
+      userId: ctx.userId,
       productName: payload.productName,
     });
 
@@ -181,10 +191,10 @@ export class ConversationServiceImpl {
     if (payload.confirmation) {
       const isConfirmed = this.intentDetector.isPositiveConfirmation(payload.confirmation);
       if (!isConfirmed) {
-        console.log('Non-positive confirmation received', {
-          requestId: ctx.requestId,
-          messageId: payload.messageId,
-          confirmation: payload.confirmation,
+        structuredLogger.info('Non-positive confirmation received', {
+          conversationId: payload.messageId,
+          eventType: 'non_positive_confirmation',
+          userId: ctx.userId,
         });
       }
     }
@@ -192,10 +202,10 @@ export class ConversationServiceImpl {
     // Retrieve stored state (optional - we can proceed without it)
     const state = this.stateStore.get(payload.messageId);
     if (state) {
-      console.log('Conversation state retrieved', {
-        requestId: ctx.requestId,
-        messageId: payload.messageId,
-        storedProductName: state.productName,
+      structuredLogger.info('Conversation state retrieved', {
+        conversationId: payload.messageId,
+        eventType: 'state_retrieved',
+        userId: ctx.userId,
       });
     }
 
@@ -238,10 +248,11 @@ export class ConversationServiceImpl {
       // Build availability response
       const availabilityInfo = this.buildAvailabilityInfo(productName, match);
 
-      console.log('Availability check completed', {
-        requestId: ctx.requestId,
-        messageId: payload.messageId,
-        productName,
+      conversationResponseLatencySeconds.labels('availability').observe(duration / 1000);
+      structuredLogger.info('Availability check completed', {
+        conversationId: payload.messageId,
+        eventType: 'availability_check_completed',
+        userId: ctx.userId,
         found: availabilityInfo.found,
         available: availabilityInfo.available,
         durationMs: duration,
@@ -255,11 +266,14 @@ export class ConversationServiceImpl {
         timestamp: new Date().toISOString(),
       };
     } catch (error) {
-      console.error('Availability check failed', {
-        requestId: ctx.requestId,
-        messageId: payload.messageId,
+      const errorDuration = Date.now() - startTime;
+      conversationResponseLatencySeconds.labels('availability_error').observe(errorDuration / 1000);
+      structuredLogger.error('Availability check failed', {
+        conversationId: payload.messageId,
+        eventType: 'availability_check_error',
+        userId: ctx.userId,
         error: error instanceof Error ? error.message : 'Unknown error',
-        durationMs: Date.now() - startTime,
+        durationMs: errorDuration,
       });
 
       return this.buildAvailabilityErrorResponse(

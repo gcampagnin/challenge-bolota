@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
+import { structuredLogger, pubmedLatencySeconds } from '../../../infra/monitoring';
 import {
   MedicationQuery,
   RequestContext,
@@ -75,8 +76,9 @@ export class PubMedClientImpl implements PubMedClient {
     // Strategy: Try multiple combinations prioritizing Portuguese articles
     // 1. Try with Portuguese language filter (no veterinary filter first - less restrictive)
     let searchQuery = buildSearchQuery(query, false, true);
-    console.log('PubMed search initiated (Portuguese language priority)', {
-      requestId: ctx.requestId,
+    structuredLogger.info('PubMed search initiated (Portuguese language priority)', {
+      eventType: 'pubmed_search_start',
+      conversationId: ctx.requestId,
       query: searchQuery,
       limit,
     });
@@ -96,8 +98,9 @@ export class PubMedClientImpl implements PubMedClient {
       });
     } else if (articleIds.length === 0) {
       // 3. If no Portuguese articles, try with veterinary filter + Portuguese
-      console.log('No Portuguese articles found, trying with veterinary filter', {
-        requestId: ctx.requestId,
+      structuredLogger.info('No Portuguese articles found, trying with veterinary filter', {
+        eventType: 'pubmed_search_fallback',
+        conversationId: ctx.requestId,
       });
       searchQuery = buildSearchQuery(query, true, true);
       articleIds = await this.executeSearch(ctx, searchQuery, limit);
@@ -106,8 +109,9 @@ export class PubMedClientImpl implements PubMedClient {
 
     // 4. If still not enough results, try any language (fallback)
     if (allArticleIds.length < limit) {
-      console.log('Not enough Portuguese articles, adding any-language results', {
-        requestId: ctx.requestId,
+      structuredLogger.info('Not enough Portuguese articles, adding any-language results', {
+        eventType: 'pubmed_search_any_language',
+        conversationId: ctx.requestId,
         currentCount: allArticleIds.length,
         targetLimit: limit,
       });
@@ -125,8 +129,9 @@ export class PubMedClientImpl implements PubMedClient {
     articleIds = allArticleIds.slice(0, limit);
 
     if (articleIds.length === 0) {
-      console.log('PubMed search returned no results', {
-        requestId: ctx.requestId,
+      structuredLogger.info('PubMed search returned no results', {
+        eventType: 'pubmed_search_no_results',
+        conversationId: ctx.requestId,
         query: searchQuery,
       });
       return {
@@ -138,8 +143,9 @@ export class PubMedClientImpl implements PubMedClient {
 
     const articles = await this.fetchSummaries(ctx, articleIds);
 
-    console.log('PubMed search completed', {
-      requestId: ctx.requestId,
+    structuredLogger.info('PubMed search completed', {
+      eventType: 'pubmed_search_complete',
+      conversationId: ctx.requestId,
       articlesFound: articles.length,
       totalIdsFound: allArticleIds.length,
     });
@@ -181,9 +187,9 @@ export class PubMedClientImpl implements PubMedClient {
 
     const parsed = pubMedSearchResultSchema.safeParse(response.data);
     if (!parsed.success) {
-      console.error('Invalid PubMed search response', {
-        requestId: ctx.requestId,
-        errors: parsed.error.flatten(),
+      structuredLogger.error('Invalid PubMed search response', {
+        eventType: 'pubmed_invalid_response',
+        conversationId: ctx.requestId,
       });
       const error = createPubMedError('INVALID_RESPONSE', 'Invalid response from PubMed search', false);
       throw this.createPubMedException(error);
@@ -215,9 +221,9 @@ export class PubMedClientImpl implements PubMedClient {
 
     const parsed = pubMedSummaryResultSchema.safeParse(response.data);
     if (!parsed.success) {
-      console.error('Invalid PubMed summary response', {
-        requestId: ctx.requestId,
-        errors: parsed.error.flatten(),
+      structuredLogger.error('Invalid PubMed summary response', {
+        eventType: 'pubmed_invalid_summary',
+        conversationId: ctx.requestId,
       });
       const error = createPubMedError('INVALID_RESPONSE', 'Invalid response from PubMed summary', false);
       throw this.createPubMedException(error);
@@ -234,10 +240,10 @@ export class PubMedClientImpl implements PubMedClient {
 
       const articleParsed = pubMedArticleSummarySchema.safeParse(rawArticle);
       if (!articleParsed.success) {
-        console.warn('Failed to parse article', {
-          requestId: ctx.requestId,
+        structuredLogger.warn('Failed to parse article', {
+          eventType: 'pubmed_article_parse_error',
+          conversationId: ctx.requestId,
           articleId,
-          errors: articleParsed.error.flatten(),
         });
         continue;
       }
@@ -303,8 +309,10 @@ export class PubMedClientImpl implements PubMedClient {
         const result = await operation();
         const duration = Date.now() - startTime;
 
-        console.log('PubMed API call succeeded', {
-          requestId: ctx.requestId,
+        pubmedLatencySeconds.labels(operationName, 'success').observe(duration / 1000);
+        structuredLogger.info('PubMed API call succeeded', {
+          eventType: 'pubmed_api_success',
+          conversationId: ctx.requestId,
           operation: operationName,
           attempt: attempt + 1,
           durationMs: duration,
@@ -315,12 +323,16 @@ export class PubMedClientImpl implements PubMedClient {
         lastError = error as Error;
         const pubMedError = this.classifyError(error as Error);
 
-        console.warn('PubMed API call failed', {
-          requestId: ctx.requestId,
+        pubmedLatencySeconds.labels(operationName, 'failure').observe(
+          (this.config.timeoutMs || 4000) / 1000
+        );
+        structuredLogger.warn('PubMed API call failed', {
+          eventType: 'pubmed_api_failure',
+          conversationId: ctx.requestId,
           operation: operationName,
           attempt: attempt + 1,
-          error: pubMedError.code,
-          message: pubMedError.message,
+          errorCode: pubMedError.code,
+          errorMessage: pubMedError.message,
           retryable: pubMedError.retryable,
         });
 

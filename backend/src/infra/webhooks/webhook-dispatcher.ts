@@ -7,6 +7,7 @@ import {
   WebhookStatus,
 } from './types';
 import { SqliteWebhookRepository } from './webhook-repository';
+import { structuredLogger, webhookFailuresTotal } from '../monitoring';
 
 const generateEventId = (): string => {
   return crypto.randomUUID();
@@ -32,9 +33,10 @@ export class WebhookDispatcherImpl implements WebhookDispatcher {
 
     await this.repository.insert(entry);
 
-    console.log('Webhook event emitted', {
+    structuredLogger.info('Webhook event emitted', {
+      eventType: 'webhook_emit',
       eventId: entry.id,
-      eventType: entry.eventType,
+      webhookType: entry.eventType,
       payloadHash: entry.payloadHash,
     });
   }
@@ -51,9 +53,15 @@ export class WebhookDispatcherImpl implements WebhookDispatcher {
 
     await this.repository.insert(entry);
 
-    console.log('Webhook attempt recorded', {
+    // Track webhook failures in metrics
+    if (entry.status === 'failed') {
+      webhookFailuresTotal.labels(entry.eventType, 'request_failed').inc();
+    }
+
+    structuredLogger.info('Webhook attempt recorded', {
+      eventType: 'webhook_attempt',
       eventId: entry.id,
-      eventType: entry.eventType,
+      webhookType: entry.eventType,
       status: entry.status,
       durationMs: entry.durationMs,
       retryCount: event.retryCount,

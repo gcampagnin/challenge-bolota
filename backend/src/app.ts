@@ -2,6 +2,7 @@ import cors from 'cors';
 import express, { Express } from 'express';
 import { AppConfig } from './config';
 import { createDatabaseConnection, DatabaseConnection } from './infra/persistence/sqlite/sqlite-client';
+import { metricsMiddleware, structuredLogger, inventoryCacheHydrationTotal } from './infra/monitoring';
 import { createWebhookRepository, createWebhookDispatcher, WebhookDispatcher } from './infra/webhooks';
 import { errorHandler } from './middlewares/error-handler';
 import { requestLogger } from './middlewares/request-logger';
@@ -53,7 +54,9 @@ export const createApp = async (
       timeoutMs: 4000,
       maxRetries: 2,
     });
-    console.log('PubMed client initialized successfully');
+    structuredLogger.info('PubMed client initialized successfully', {
+      eventType: 'pubmed_init',
+    });
   }
 
   // Initialize inventory gateway
@@ -69,9 +72,14 @@ export const createApp = async (
     try {
       await inventoryLoader.initialize();
       inventoryGateway = new InventoryGatewayImpl(inventoryLoader, auditRepository);
-      console.log('Inventory gateway initialized successfully');
+      inventoryCacheHydrationTotal.labels('success').inc();
+      structuredLogger.info('Inventory gateway initialized successfully', {
+        eventType: 'inventory_init',
+      });
     } catch (error) {
-      console.error('Failed to initialize inventory gateway', {
+      inventoryCacheHydrationTotal.labels('failure').inc();
+      structuredLogger.error('Failed to initialize inventory gateway', {
+        eventType: 'inventory_init_error',
         error: error instanceof Error ? error.message : 'Unknown error',
       });
       // Continue without inventory - it can be loaded later via reload endpoint
@@ -89,6 +97,7 @@ export const createApp = async (
   app.use(cors());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
+  app.use(metricsMiddleware);
   app.use(requestLogger);
 
   const { router, conversationService } = createRootRouter({

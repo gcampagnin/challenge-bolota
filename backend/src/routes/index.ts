@@ -8,6 +8,7 @@ import { createAuthRouter } from './auth.routes';
 import { createHealthRouter } from './health.routes';
 import { createInventoryRouter } from './inventory.routes';
 import { createConversationRouter } from './conversation.routes';
+import { createMetricsRouter } from './metrics.routes';
 
 interface RouterDependencies {
   config: AppConfig;
@@ -33,6 +34,7 @@ export const createRootRouter = ({
   let conversationService: RootRouterResult['conversationService'];
 
   router.use(createHealthRouter(config));
+  router.use(createMetricsRouter());
   router.use('/auth', createAuthRouter(authService));
 
   if (inventoryGateway) {
