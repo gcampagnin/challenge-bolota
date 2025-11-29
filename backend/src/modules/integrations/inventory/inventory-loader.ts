@@ -54,6 +54,14 @@ export class InventoryLoader {
   }
 
   public findByName(name: string): InventoryProduct | null {
+    if (this.productIndex.has(name)) {
+      console.log('Inventory exact ID match found', {
+        searchName: name,
+        productId: name,
+      });
+      return this.productIndex.get(name) || null;
+    }
+
     const normalizedName = this.normalizeName(name);
 
     console.log('Inventory findByName search', {
@@ -62,7 +70,6 @@ export class InventoryLoader {
       productCount: this.productIndex.size,
     });
 
-    // Check exact match in index first
     for (const product of this.productIndex.values()) {
       const normalizedProduct = this.normalizeName(product.name);
       if (normalizedProduct === normalizedName) {
@@ -75,7 +82,6 @@ export class InventoryLoader {
       }
     }
 
-    // Check partial match - search term is contained in product name
     for (const product of this.productIndex.values()) {
       const normalizedProduct = this.normalizeName(product.name);
       if (normalizedProduct.includes(normalizedName)) {
@@ -88,7 +94,6 @@ export class InventoryLoader {
       }
     }
 
-    // Check reverse partial match - product name is contained in search term
     for (const product of this.productIndex.values()) {
       const normalizedProduct = this.normalizeName(product.name);
       if (normalizedName.includes(normalizedProduct)) {
@@ -101,7 +106,6 @@ export class InventoryLoader {
       }
     }
 
-    // Fuzzy search - find best match by similarity
     const bestMatch = this.findBestFuzzyMatch(normalizedName);
     if (bestMatch) {
       console.log('Inventory fuzzy match found', {
@@ -143,7 +147,6 @@ export class InventoryLoader {
       }
     }
 
-    // Sort by relevance (exact matches first, then by stock)
     results.sort((a, b) => {
       const aExact = this.normalizeName(a.name) === normalizedQuery;
       const bExact = this.normalizeName(b.name) === normalizedQuery;
@@ -244,14 +247,13 @@ export class InventoryLoader {
     return name
       .toLowerCase()
       .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '') // Remove diacritics
+      .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9\s]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
 
   private fuzzyMatch(query: string, target: string): boolean {
-    // Simple fuzzy match: check if all query words appear in target
     const queryWords = query.split(' ').filter((w) => w.length > 2);
     return queryWords.every((word) => target.includes(word));
   }
@@ -266,25 +268,20 @@ export class InventoryLoader {
     if (str1 === str2) return 1.0;
     if (!str1 || !str2) return 0.0;
 
-    // Extract words from both strings
     const words1 = new Set(str1.split(/\s+/).filter((w) => w.length > 2));
     const words2 = new Set(str2.split(/\s+/).filter((w) => w.length > 2));
 
-    // Calculate Jaccard similarity (word overlap)
     const intersection = new Set([...words1].filter((x) => words2.has(x)));
     const union = new Set([...words1, ...words2]);
     const jaccardSimilarity = union.size > 0 ? intersection.size / union.size : 0;
 
-    // Calculate substring similarity (longest common substring)
     const longestCommonSubstring = this.longestCommonSubstring(str1, str2);
     const substringSimilarity = Math.max(str1.length, str2.length) > 0
       ? longestCommonSubstring.length / Math.max(str1.length, str2.length)
       : 0;
 
-    // Calculate character-level similarity (Levenshtein-like)
     const charSimilarity = this.characterSimilarity(str1, str2);
 
-    // Weighted combination: prioritize word overlap, then substring, then character
     return (jaccardSimilarity * 0.5) + (substringSimilarity * 0.3) + (charSimilarity * 0.2);
   }
 
@@ -313,7 +310,6 @@ export class InventoryLoader {
 
     if (longer.length === 0) return 1.0;
 
-    // Count matching characters (in order)
     let matches = 0;
     let shorterIndex = 0;
     for (let i = 0; i < longer.length && shorterIndex < shorter.length; i++) {
@@ -329,21 +325,18 @@ export class InventoryLoader {
   /**
    * Finds the best matching product using fuzzy search.
    * Returns the product with highest similarity score above threshold (0.2).
-   * Lower threshold to catch more matches.
    */
   private findBestFuzzyMatch(searchTerm: string): InventoryProduct | null {
     let bestMatch: InventoryProduct | null = null;
     let bestScore = 0;
-    const threshold = 0.2; // Lower threshold to catch more matches
+    const threshold = 0.2;
 
-    // Extract main word from search term (usually the medication name)
     const searchWords = searchTerm.split(/\s+/).filter((w) => w.length > 3);
     const mainSearchWord = searchWords[0] || searchTerm;
 
     for (const product of this.productIndex.values()) {
       const normalizedProduct = this.normalizeName(product.name);
 
-      // First check if main word appears in product name (quick check)
       if (normalizedProduct.includes(mainSearchWord) || mainSearchWord.includes(normalizedProduct.split(' ')[0])) {
         const similarity = this.calculateSimilarity(searchTerm, normalizedProduct);
         if (similarity > bestScore) {
@@ -351,7 +344,6 @@ export class InventoryLoader {
           bestMatch = product;
         }
       } else {
-        // Still calculate similarity for fuzzy matching
         const similarity = this.calculateSimilarity(searchTerm, normalizedProduct);
         if (similarity > bestScore && similarity >= threshold) {
           bestScore = similarity;

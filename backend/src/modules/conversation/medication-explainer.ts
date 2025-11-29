@@ -1,26 +1,15 @@
-/**
- * Medication Explainer Service
- * Generates brief explanations about veterinary medications based on PubMed articles.
- */
-
 import { ScientificArticle } from '../integrations/pubmed/types';
 
-/**
- * Normalizes medication name for matching
- */
 function normalizeMedicationName(name: string): string {
   return name
     .toLowerCase()
     .trim()
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '') // Remove diacritics
-    .replace(/[^a-z0-9\s]/g, '') // Remove special chars
-    .replace(/\s+/g, ' '); // Normalize spaces
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/\s+/g, ' ');
 }
 
-/**
- * Extracts medication category from article content
- */
 function extractCategory(articles: ScientificArticle[]): string | null {
   const categoryKeywords: Record<string, string[]> = {
     'Antibiótico': ['antibiotic', 'antibiótico', 'antimicrobial', 'antimicrobiano', 'penicillin', 'penicilina', 'amoxicillin', 'amoxicilina', 'cephalosporin', 'cefalosporina', 'fluoroquinolone', 'fluoroquinolona'],
@@ -50,19 +39,14 @@ function extractCategory(articles: ScientificArticle[]): string | null {
     return null;
   }
 
-  // Return the category with most matches
   return Object.entries(categoryCounts)
     .sort(([, a], [, b]) => b - a)[0][0];
 }
 
-/**
- * Extracts common uses from article abstracts
- */
 function extractCommonUses(articles: ScientificArticle[], medicationName: string): string[] {
   const uses: Set<string> = new Set();
   const normalizedMedication = normalizeMedicationName(medicationName);
 
-  // Common use patterns in Portuguese and English
   const usePatterns = [
     { pattern: /tratamento de ([^.,;]+)/gi, lang: 'pt' },
     { pattern: /treatment of ([^.,;]+)/gi, lang: 'en' },
@@ -83,7 +67,7 @@ function extractCommonUses(articles: ScientificArticle[], medicationName: string
           const use = match[1].trim()
             .replace(/^(para|for|em|in|de|of)\s+/i, '')
             .replace(/\s+/g, ' ')
-            .substring(0, 100); // Limit length
+            .substring(0, 100);
 
           if (use.length > 5 && use.length < 100) {
             uses.add(use);
@@ -93,22 +77,17 @@ function extractCommonUses(articles: ScientificArticle[], medicationName: string
     });
   });
 
-  // Convert to array and limit to most relevant
   const usesArray = Array.from(uses)
     .filter(use => {
       const normalized = normalizeMedicationName(use);
-      // Filter out uses that are too similar to medication name
       return !normalized.includes(normalizedMedication) &&
              !normalizedMedication.includes(normalized);
     })
-    .slice(0, 5); // Limit to 5 uses
+    .slice(0, 5);
 
   return usesArray;
 }
 
-/**
- * Extracts species information from articles
- */
 function extractSpecies(articles: ScientificArticle[]): string[] {
   const speciesKeywords: Record<string, string[]> = {
     'caninos': ['dog', 'cão', 'canine', 'canino', 'dogs', 'cães', 'canis'],
@@ -129,22 +108,17 @@ function extractSpecies(articles: ScientificArticle[]): string[] {
     });
   });
 
-  // Return species with at least one match
   return Object.entries(speciesCounts)
     .filter(([, count]) => count > 0)
     .map(([species]) => species);
 }
 
-/**
- * Generates a brief explanation about a medication based on PubMed articles
- */
 export function generateMedicationExplanation(
   medicationName: string,
   articles: ScientificArticle[],
   species?: 'canine' | 'feline' | 'equine'
 ): string {
   if (articles.length === 0) {
-    // Fallback when no articles available
     const speciesText = species === 'canine' ? 'para cães' :
                        species === 'feline' ? 'para gatos' :
                        species === 'equine' ? 'para equinos' : '';
@@ -153,22 +127,18 @@ export function generateMedicationExplanation(
            `É importante consultar um veterinário para obter informações específicas sobre indicações, dosagem e contraindicações.`;
   }
 
-  // Extract information from articles
   const category = extractCategory(articles);
   const commonUses = extractCommonUses(articles, medicationName);
   const articleSpecies = extractSpecies(articles);
 
-  // Build explanation
   let explanation = `${medicationName.charAt(0).toUpperCase() + medicationName.slice(1)}`;
 
-  // Add category if found
   if (category) {
     explanation += ` é um ${category.toLowerCase()}`;
   } else {
     explanation += ` é um medicamento veterinário`;
   }
 
-  // Add species information
   const speciesText = species === 'canine' ? 'cães' :
                      species === 'feline' ? 'gatos' :
                      species === 'equine' ? 'equinos' : null;
@@ -189,14 +159,12 @@ export function generateMedicationExplanation(
 
   explanation += '. ';
 
-  // Add common uses if found
   if (commonUses.length > 0) {
     explanation += `É comumente utilizado no tratamento de: ${commonUses.slice(0, 3).join(', ')}. `;
   } else {
     explanation += `Baseado nos artigos científicos encontrados, este medicamento é utilizado em diversas condições veterinárias. `;
   }
 
-  // Add note about consulting veterinarian
   explanation += `É importante consultar um veterinário para obter informações específicas sobre indicações, dosagem e contraindicações.`;
 
   return explanation;

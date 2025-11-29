@@ -2,13 +2,11 @@ import { z } from 'zod';
 import { ScientificArticle } from '../integrations/pubmed/types';
 import { InventoryMatch } from '../integrations/inventory/types';
 
-// Request context for tracking
 export interface RequestContext {
   requestId: string;
   userId?: string;
 }
 
-// Input DTOs
 export const conversationInputSchema = z.object({
   message: z.string().min(1, 'Message is required').max(1000, 'Message too long'),
   species: z.enum(['canine', 'feline', 'equine']).optional(),
@@ -24,7 +22,6 @@ export const availabilityRequestSchema = z.object({
 
 export type AvailabilityRequest = z.infer<typeof availabilityRequestSchema>;
 
-// Response types
 export interface ConversationResponse {
   messageId: string;
   type: 'scientific' | 'availability' | 'error';
@@ -57,7 +54,6 @@ export interface AvailabilityResponse {
   timestamp: string;
 }
 
-// Conversation state (ephemeral in-memory)
 export interface ConversationState {
   messageId: string;
   userId: string;
@@ -68,7 +64,6 @@ export interface ConversationState {
   expiresAt: Date;
 }
 
-// Intent detection
 export type UserIntent = 'positive_confirmation' | 'negative_response' | 'ambiguous' | 'new_query';
 
 export interface IntentResult {
@@ -77,13 +72,11 @@ export interface IntentResult {
   matchedPattern?: string;
 }
 
-// Service interface
 export interface ConversationService {
   handleMessage(ctx: RequestContext, input: ConversationInput): Promise<ConversationResponse>;
   triggerAvailabilityCheck(ctx: RequestContext, payload: AvailabilityRequest): Promise<AvailabilityResponse>;
 }
 
-// Constants
 export const REGULATORY_ALERT = 'Uso somente com prescrição veterinária.';
 
 export const POSITIVE_CONFIRMATION_PATTERNS = [
