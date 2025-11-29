@@ -14,7 +14,7 @@ const extractToken = (authorizationHeader?: string): string | null => {
 };
 
 export const authenticateRequest = (authService: AuthService) => {
-  return (req: Request, _res: Response, next: NextFunction) => {
+  return async (req: Request, _res: Response, next: NextFunction) => {
     void _res;
     const token = extractToken(req.headers.authorization);
     if (!token) {
@@ -22,7 +22,7 @@ export const authenticateRequest = (authService: AuthService) => {
       return;
     }
     try {
-      const user = authService.validateToken(token);
+      const user = await authService.validateToken(token);
       req.user = user;
       next();
     } catch (error) {

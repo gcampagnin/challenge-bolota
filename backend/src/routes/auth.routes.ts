@@ -11,10 +11,13 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
-/**
- * Gets the client identifier for rate limiting from the request.
- * Uses X-Forwarded-For header if available (behind proxy), otherwise uses IP.
- */
+const registerSchema = z.object({
+  username: z.string().min(1).email('Username must be a valid email'),
+  password: z.string().min(6, 'Password must be at least 6 characters'),
+  name: z.string().min(1, 'Name is required'),
+  role: z.enum(['veterinary', 'internal']).default('veterinary'),
+});
+
 const getClientIdentifier = (req: Request): string => {
   const forwarded = req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string') {
@@ -29,7 +32,6 @@ export const createAuthRouter = (authService: AuthService) => {
   router.post('/login', async (req, res, next) => {
     const clientId = getClientIdentifier(req);
 
-    // Check if client is rate limited
     if (authRateLimiter.isBlocked(clientId)) {
       const remainingMs = authRateLimiter.getRemainingBlockTime(clientId);
       const remainingSeconds = Math.ceil(remainingMs / 1000);
@@ -51,7 +53,6 @@ export const createAuthRouter = (authService: AuthService) => {
       const credentials = loginSchema.parse(req.body);
       const authResult = await authService.authenticate(credentials);
 
-      // Successful login - clear rate limit
       authRateLimiter.recordSuccess(clientId);
       authLoginAttemptsTotal.labels('success').inc();
 
@@ -67,7 +68,6 @@ export const createAuthRouter = (authService: AuthService) => {
         return;
       }
 
-      // Record failed attempt for rate limiting
       if (error instanceof HttpError && error.statusCode === 401) {
         const attempts = authRateLimiter.recordFailedAttempt(clientId);
         authLoginAttemptsTotal.labels('failure').inc();
@@ -85,6 +85,37 @@ export const createAuthRouter = (authService: AuthService) => {
 
   router.get('/profile', authenticateRequest(authService), (req, res) => {
     res.json({ user: req.user });
+  });
+
+  router.post('/register', async (req, res, next) => {
+    try {
+      const input = registerSchema.parse(req.body);
+      const result = await authService.register(input);
+
+      structuredLogger.info('User registered successfully', {
+        eventType: 'register_success',
+        userId: result.user.id,
+        username: result.user.username,
+      });
+
+      res.status(201).json(result);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        next(new HttpError(400, 'Invalid request body', { issues: error.flatten() }));
+        return;
+      }
+
+      if (error instanceof HttpError) {
+        structuredLogger.warn('Registration failed', {
+          eventType: 'register_failure',
+          reason: error.message,
+        });
+        next(error);
+        return;
+      }
+
+      next(error);
+    }
   });
 
   return router;
