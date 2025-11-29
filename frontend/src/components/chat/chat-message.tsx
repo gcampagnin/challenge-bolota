@@ -26,7 +26,6 @@ export function ChatMessage({
         isUser ? 'flex-row-reverse' : 'flex-row'
       )}
     >
-      {/* Avatar */}
       <div
         className={cn(
           'flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center',
@@ -42,7 +41,6 @@ export function ChatMessage({
         )}
       </div>
 
-      {/* Message content */}
       <div
         className={cn(
           'flex-1 max-w-[85%] space-y-2',
@@ -72,12 +70,10 @@ export function ChatMessage({
           )}
         </div>
 
-        {/* Scientific articles panel */}
         {message.articles && message.articles.length > 0 && (
           <ArticlesPanel articles={message.articles} />
         )}
 
-        {/* Availability result */}
         {message.availability && (
           <AvailabilityCard
             availability={message.availability}
@@ -85,7 +81,6 @@ export function ChatMessage({
           />
         )}
 
-        {/* Follow-up CTA for availability check */}
         {message.followUp && onAvailabilityConfirm && !message.availability && (
           <AvailabilityCta
             followUp={message.followUp}
@@ -94,7 +89,6 @@ export function ChatMessage({
           />
         )}
 
-        {/* Regulatory alert (outside availability) */}
         {message.alert && !message.availability && (
           <Alert variant="warning" className="mt-2 bg-yellow-950/30 border-yellow-600/30">
             <AlertDescription className="text-xs font-medium">
@@ -103,7 +97,6 @@ export function ChatMessage({
           </Alert>
         )}
 
-        {/* Timestamp */}
         <span className="text-[10px] text-slate-500 px-2">
           {message.timestamp.toLocaleTimeString('pt-BR', {
             hour: '2-digit',

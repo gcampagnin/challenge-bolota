@@ -37,7 +37,6 @@ export function ChatInput({ onSend, isLoading, disabled = false }: ChatInputProp
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
-      {/* Species selector */}
       <div className="flex items-center gap-2">
         <span className="text-xs text-slate-500">Espécie (opcional):</span>
         <div className="flex gap-1">
@@ -62,7 +61,6 @@ export function ChatInput({ onSend, isLoading, disabled = false }: ChatInputProp
         </div>
       </div>
 
-      {/* Input area */}
       <div className="flex gap-2">
         <div className="flex-1 relative">
           <textarea
