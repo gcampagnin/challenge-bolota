@@ -7,6 +7,8 @@ import {
   InventoryLoaderConfig,
   AvailabilityAudit,
   AvailabilityAuditRepository,
+  InventoryProduct,
+  InventorySnapshot,
 } from './types';
 import { InventoryLoader } from './inventory-loader';
 
@@ -14,12 +16,21 @@ const generateAuditId = (): string => {
   return crypto.randomUUID();
 };
 
+export interface InventoryLoaderInterface {
+  findByName(name: string): InventoryProduct | null;
+  findSimilar(name: string): InventoryProduct[];
+  getAllProducts(): InventoryProduct[];
+  getSnapshot(): InventorySnapshot | null;
+  getCacheStats(): { hits: number; misses: number };
+  reload(): Promise<void>;
+}
+
 export class InventoryGatewayImpl implements InventoryGateway {
-  private readonly loader: InventoryLoader;
+  private readonly loader: InventoryLoaderInterface;
   private readonly auditRepository: AvailabilityAuditRepository | null;
 
   constructor(
-    loader: InventoryLoader,
+    loader: InventoryLoaderInterface,
     auditRepository: AvailabilityAuditRepository | null = null
   ) {
     this.loader = loader;
