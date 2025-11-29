@@ -20,6 +20,10 @@ const envSchema = z.object({
   PUBMED_TIMEOUT_MS: z.coerce.number().int().positive().default(4000),
   PUBMED_MAX_RETRIES: z.coerce.number().int().nonnegative().default(2),
   INVENTORY_CSV_PATH: z.string().default('../dados_produtos.csv'),
+  PERPLEXITY_API_KEY: z.string().optional(),
+  PERPLEXITY_MODEL: z.string().default('sonar'),
+  PERPLEXITY_MAX_TOKENS: z.coerce.number().int().positive().default(2000),
+  PERPLEXITY_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.7),
 });
 
 export interface EnvConfig {
@@ -33,6 +37,10 @@ export interface EnvConfig {
   pubmedTimeoutMs: number;
   pubmedMaxRetries: number;
   inventoryCsvPath: string;
+  perplexityApiKey?: string;
+  perplexityModel: string;
+  perplexityMaxTokens: number;
+  perplexityTemperature: number;
 }
 
 export const loadEnv = (): EnvConfig => {
@@ -55,5 +63,9 @@ export const loadEnv = (): EnvConfig => {
     pubmedTimeoutMs: env.PUBMED_TIMEOUT_MS,
     pubmedMaxRetries: env.PUBMED_MAX_RETRIES,
     inventoryCsvPath: env.INVENTORY_CSV_PATH,
+    perplexityApiKey: env.PERPLEXITY_API_KEY,
+    perplexityModel: env.PERPLEXITY_MODEL,
+    perplexityMaxTokens: env.PERPLEXITY_MAX_TOKENS,
+    perplexityTemperature: env.PERPLEXITY_TEMPERATURE,
   };
 };
