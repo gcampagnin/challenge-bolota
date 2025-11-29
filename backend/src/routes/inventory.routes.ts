@@ -23,7 +23,6 @@ export const createInventoryRouter = ({
 }: InventoryRouterDependencies): Router => {
   const router = Router();
 
-  // GET /api/v1/inventory - List inventory items (internal role only)
   router.get(
     '/',
     authenticateRequest(authService),
@@ -47,14 +46,11 @@ export const createInventoryRouter = ({
         let items;
 
         if (name) {
-          // Search by name
           items = await inventoryGateway.listSimilar(ctx, name);
         } else {
-          // List all
           items = await inventoryGateway.listAll(ctx);
         }
 
-        // Filter by availability if requested
         if (availableOnly) {
           items = items.filter((item) => item.stock > 0);
         }
@@ -78,7 +74,6 @@ export const createInventoryRouter = ({
     }
   );
 
-  // GET /api/v1/inventory/snapshot - Get snapshot info (internal role only)
   router.get(
     '/snapshot',
     authenticateRequest(authService),
@@ -89,7 +84,6 @@ export const createInventoryRouter = ({
     }
   );
 
-  // POST /api/v1/inventory/reload - Force reload (internal role only)
   router.post(
     '/reload',
     authenticateRequest(authService),
@@ -116,7 +110,6 @@ export const createInventoryRouter = ({
     }
   );
 
-  // GET /api/v1/inventory/search/:name - Public search endpoint (all authenticated users)
   router.get(
     '/search/:name',
     authenticateRequest(authService),

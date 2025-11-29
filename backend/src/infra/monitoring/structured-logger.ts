@@ -1,13 +1,7 @@
 import * as crypto from 'crypto';
 
-/**
- * Log levels supported by the structured logger.
- */
 export type LogLevel = 'info' | 'warn' | 'error' | 'debug';
 
-/**
- * Base context for all log entries.
- */
 export interface LogContext {
   conversationId?: string;
   userId?: string;
@@ -16,9 +10,6 @@ export interface LogContext {
   [key: string]: unknown;
 }
 
-/**
- * Structured log entry format.
- */
 interface LogEntry {
   timestamp: string;
   level: LogLevel;
@@ -86,9 +77,6 @@ const anonymizeObject = (obj: Record<string, unknown>): Record<string, unknown> 
   return result;
 };
 
-/**
- * Creates a structured log entry with proper formatting and anonymization.
- */
 const createLogEntry = (
   level: LogLevel,
   message: string,
@@ -104,9 +92,6 @@ const createLogEntry = (
   };
 };
 
-/**
- * Outputs a log entry to the console in JSON format.
- */
 const outputLog = (level: LogLevel, entry: LogEntry): void => {
   const jsonOutput = JSON.stringify(entry);
 
@@ -125,10 +110,6 @@ const outputLog = (level: LogLevel, entry: LogEntry): void => {
   }
 };
 
-/**
- * Structured logger instance with methods for each log level.
- * All logs are output as JSON with automatic anonymization of sensitive fields.
- */
 export const structuredLogger = {
   info: (message: string, context: LogContext = {}): void => {
     const entry = createLogEntry('info', message, context);

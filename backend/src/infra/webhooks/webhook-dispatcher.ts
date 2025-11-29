@@ -53,7 +53,6 @@ export class WebhookDispatcherImpl implements WebhookDispatcher {
 
     await this.repository.insert(entry);
 
-    // Track webhook failures in metrics
     if (entry.status === 'failed') {
       webhookFailuresTotal.labels(entry.eventType, 'request_failed').inc();
     }
@@ -97,7 +96,6 @@ export const createWebhookDispatcher = (repository: SqliteWebhookRepository): We
   return new WebhookDispatcherImpl(repository);
 };
 
-// Utility function to track operation timing
 export const trackWebhookOperation = async <T>(
   dispatcher: WebhookDispatcher,
   event: WebhookEvent,

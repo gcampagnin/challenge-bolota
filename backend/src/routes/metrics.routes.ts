@@ -1,9 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { metricsRegistry } from '../infra/monitoring';
 
-/**
- * Creates a router for the /metrics endpoint exposing Prometheus metrics.
- */
 export const createMetricsRouter = (): Router => {
   const router = Router();
 

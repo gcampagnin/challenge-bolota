@@ -4,7 +4,6 @@ import { structuredLogger } from '../infra/monitoring';
 export const requestLogger = (req: Request, res: Response, next: NextFunction) => {
   const startTime = Date.now();
 
-  // Log on response finish to capture duration
   res.on('finish', () => {
     const durationMs = Date.now() - startTime;
 
