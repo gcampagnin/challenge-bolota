@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-// Request types
 export interface MedicationQuery {
   term: string;
   species?: 'canine' | 'feline' | 'equine';
@@ -12,7 +11,6 @@ export interface RequestContext {
   userId?: string;
 }
 
-// Response types
 export interface ScientificArticle {
   id: string;
   title: string;
@@ -28,7 +26,6 @@ export interface ScientificEvidence {
   retrievedAt: string;
 }
 
-// PubMed API response schemas
 export const pubMedSearchResultSchema = z.object({
   esearchresult: z.object({
     count: z.string(),
@@ -65,7 +62,6 @@ export const pubMedSummaryResultSchema = z.object({
 
 export type PubMedSummaryResult = z.infer<typeof pubMedSummaryResultSchema>;
 
-// Error types
 export interface PubMedError {
   code: 'TIMEOUT' | 'NETWORK_ERROR' | 'INVALID_RESPONSE' | 'NO_RESULTS' | 'RATE_LIMITED' | 'UNKNOWN';
   message: string;
@@ -82,13 +78,11 @@ export const createPubMedError = (
   retryable,
 });
 
-// Client interface
 export interface PubMedClient {
   searchArticles(ctx: RequestContext, query: MedicationQuery): Promise<ScientificEvidence>;
   fetchSummary(ctx: RequestContext, articleId: string): Promise<ScientificArticle>;
 }
 
-// Configuration
 export interface PubMedClientConfig {
   baseUrl: string;
   apiKey?: string;
