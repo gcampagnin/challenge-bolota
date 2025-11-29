@@ -109,18 +109,16 @@ describe('LoginPage', () => {
     expect(screen.getByText('Entrando...')).toBeInTheDocument();
     expect(screen.getByRole('button')).toBeDisabled();
 
-    // Resolve the promise and wait for state updates to complete
     await act(async () => {
       resolvePromise!({
         ok: true,
         json: async () => ({
           token: 'test-token',
           user: { id: '1', username: 'vet1', name: 'Dr. Vet', role: 'veterinary' },
-        }),
-      });
+      }),
     });
+  });
 
-    // Wait for loading state to be cleared
     await waitFor(() => {
       expect(screen.queryByText('Entrando...')).not.toBeInTheDocument();
     });

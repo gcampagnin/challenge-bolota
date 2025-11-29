@@ -43,7 +43,6 @@ describe('AvailabilityCard', () => {
     render(<AvailabilityCard availability={availability} />);
 
     expect(screen.getByText('Produto encontrado, porém indisponível no momento.')).toBeInTheDocument();
-    // Price/stock section should not be shown for unavailable items
     expect(screen.queryByText('R$ 65,00')).not.toBeInTheDocument();
   });
 

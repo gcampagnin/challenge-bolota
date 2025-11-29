@@ -10,7 +10,7 @@ describe('ChatInput', () => {
     expect(
       screen.getByPlaceholderText('Pergunte sobre um medicamento veterinário...')
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '' })).toBeInTheDocument(); // Send button has no text
+    expect(screen.getByRole('button', { name: '' })).toBeInTheDocument();
   });
 
   it('calls onSend with message when form is submitted', async () => {
@@ -38,10 +38,8 @@ describe('ChatInput', () => {
 
     render(<ChatInput onSend={onSend} isLoading={false} />);
 
-    // Select species
     await user.click(screen.getByText('Canino'));
 
-    // Type message and submit with Enter
     const input = screen.getByPlaceholderText('Pergunte sobre um medicamento veterinário...');
     await user.type(input, 'Amoxicilina{Enter}');
 
@@ -83,7 +81,7 @@ describe('ChatInput', () => {
     render(<ChatInput onSend={onSend} isLoading={false} />);
 
     const input = screen.getByPlaceholderText('Pergunte sobre um medicamento veterinário...');
-    await user.type(input, '   {Enter}'); // Only whitespace
+    await user.type(input, '   {Enter}');
 
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -96,15 +94,12 @@ describe('ChatInput', () => {
 
     const canineButton = screen.getByText('Canino');
 
-    // Select
     await user.click(canineButton);
     expect(canineButton).toHaveClass('bg-emerald-600');
 
-    // Deselect
     await user.click(canineButton);
     expect(canineButton).toHaveClass('bg-slate-800');
 
-    // Send without species
     const input = screen.getByPlaceholderText('Pergunte sobre um medicamento veterinário...');
     await user.type(input, 'Test{Enter}');
 
