@@ -1,52 +1,45 @@
-import fs from 'fs';
-import path from 'path';
 import request from 'supertest';
 import { Express } from 'express';
 import { createApp } from '../../src/app';
 import { buildConfig } from '../../src/config';
 import { closeDatabaseConnection, DatabaseConnection } from '../../src/infra/persistence/sqlite/sqlite-client';
-import { InventoryLoader } from '../../src/modules/integrations/inventory';
+import { createProductRepository, ProductRepository } from '../../src/infra/persistence/sqlite/product-repository';
+import { InventoryDbLoader } from '../../src/modules/integrations/inventory';
 import { ConversationServiceImpl } from '../../src/modules/conversation';
 
 describe('Inventory routes', () => {
   let app: Express;
   let database: DatabaseConnection;
-  let inventoryLoader: InventoryLoader | undefined;
+  let inventoryLoader: InventoryDbLoader | undefined;
   let conversationService: ConversationServiceImpl | undefined;
+  let productRepository: ProductRepository;
   let internalToken: string;
   let veterinaryToken: string;
-  const testCsvPath = path.join(__dirname, 'test-inventory.csv');
 
-  const createTestCsv = () => {
-    fs.writeFileSync(
-      testCsvPath,
-      `id,descricao,preco,estoque
-1001,Amoxicilina 500mg (Antibiotico),25.90,150
-1002,Apoquel 5.4mg (Dermatologico),112.00,30
-1003,Simparic 80mg (Antipulgas),95.50,0
-1004,Dipirona Sodica Vet 20ml,12.90,200
-1005,Bravecto Transdermal (Gatos),180.00,12`,
-      'utf-8'
-    );
-  };
-
-  const cleanupTestCsv = () => {
-    if (fs.existsSync(testCsvPath)) {
-      fs.unlinkSync(testCsvPath);
-    }
-  };
+  const testProducts = [
+    { id: '1001', name: 'Amoxicilina 500mg (Antibiotico)', price: 25.90, stock: 150 },
+    { id: '1002', name: 'Apoquel 5.4mg (Dermatologico)', price: 112.00, stock: 30 },
+    { id: '1003', name: 'Simparic 80mg (Antipulgas)', price: 95.50, stock: 0 },
+    { id: '1004', name: 'Dipirona Sodica Vet 20ml', price: 12.90, stock: 200 },
+    { id: '1005', name: 'Bravecto Transdermal (Gatos)', price: 180.00, stock: 12 },
+  ];
 
   beforeAll(async () => {
-    createTestCsv();
-
     const config = buildConfig();
-    config.inventoryCsvPath = testCsvPath;
     app = await createApp(config);
     database = app.locals.database as DatabaseConnection;
-    inventoryLoader = app.locals.inventoryLoader as InventoryLoader | undefined;
+    inventoryLoader = app.locals.inventoryLoader as InventoryDbLoader | undefined;
     conversationService = app.locals.conversationService as ConversationServiceImpl | undefined;
 
-    // Get tokens for testing
+    // Insert test products into the database
+    productRepository = createProductRepository(database.instance);
+    await productRepository.bulkUpsert(testProducts);
+
+    // Reload inventory to pick up the test products
+    if (inventoryLoader) {
+      await inventoryLoader.reload();
+    }
+
     const internalLogin = await request(app)
       .post('/auth/login')
       .send({ username: 'internal@example.com', password: 'internal123' });
@@ -59,15 +52,12 @@ describe('Inventory routes', () => {
   });
 
   afterAll(async () => {
-    // Stop the conversation service to clear the state store cleanup timer
     if (conversationService) {
       conversationService.stop();
     }
-    // Stop the inventory loader to clear the scheduled reload timer
     if (inventoryLoader) {
       inventoryLoader.stop();
     }
-    cleanupTestCsv();
     if (database) {
       await closeDatabaseConnection(database);
     }

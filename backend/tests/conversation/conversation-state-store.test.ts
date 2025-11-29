@@ -64,13 +64,11 @@ describe('ConversationStateStore', () => {
     });
 
     it('should return null for expired state', async () => {
-      // Create store with very short TTL
-      const shortTtlStore = createConversationStateStore(10); // 10ms
+      const shortTtlStore = createConversationStateStore(10);
 
       const state = createTestState();
       shortTtlStore.set(state);
 
-      // Wait for expiration
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       const retrieved = shortTtlStore.get('test-message-123');

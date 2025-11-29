@@ -84,7 +84,6 @@ describe('PubMedClient', () => {
       expect(result.query).toEqual(mockQuery);
       expect(result.retrievedAt).toBeDefined();
 
-      // Verify first article normalization
       expect(result.articles[0]).toEqual({
         id: '12345',
         title: 'Amoxicillin use in veterinary medicine',
@@ -102,7 +101,6 @@ describe('PubMedClient', () => {
 
       const result = await client.searchArticles(testContext, mockQuery);
 
-      // Third article has 4 authors
       expect(result.articles[2].authors).toEqual(['Williams C', 'Brown D', 'Davis E', 'et al.']);
     });
 
@@ -116,7 +114,6 @@ describe('PubMedClient', () => {
         },
       };
 
-      // Mock all search strategy attempts (Portuguese first, then veterinary+Portuguese, then any language)
       mockHttpClient.get.mockResolvedValue({ data: emptySearchResponse });
 
       const result = await client.searchArticles(testContext, mockQuery);
@@ -126,12 +123,10 @@ describe('PubMedClient', () => {
 
     it('should build search query with species filter', async () => {
       const emptySearchResponse = { esearchresult: { count: '0', retmax: '0', retstart: '0', idlist: [] } };
-      // Mock all search strategy attempts
       mockHttpClient.get.mockResolvedValue({ data: emptySearchResponse });
 
       await client.searchArticles(testContext, { term: 'antibiotics', species: 'feline' });
 
-      // Verify species filter is included in one of the search calls
       const searchCalls = mockHttpClient.get.mock.calls.map(call => call[0] as string);
       const hasSpeciesFilter = searchCalls.some(call => call.includes('cats%5BMeSH'));
       expect(hasSpeciesFilter).toBe(true);
@@ -162,7 +157,6 @@ describe('PubMedClient', () => {
         .mockResolvedValueOnce({ data: largeSearchResponse })
         .mockResolvedValueOnce({ data: summaryResponse });
 
-      // Request more than max
       await client.searchArticles(testContext, { term: 'test', limit: 10 });
 
       const searchCall = mockHttpClient.get.mock.calls[0][0] as string;
@@ -218,7 +212,6 @@ describe('PubMedClient', () => {
         esearchresult: { count: '0', retmax: '0', retstart: '0', idlist: [] },
       };
 
-      // First call times out, then retry succeeds, and subsequent strategy calls also succeed
       mockHttpClient.get
         .mockRejectedValueOnce(timeoutError)
         .mockResolvedValue({ data: successResponse });
@@ -226,7 +219,6 @@ describe('PubMedClient', () => {
       const result = await client.searchArticles(testContext, mockQuery);
 
       expect(result.articles).toHaveLength(0);
-      // At least 2 calls: 1 timeout + 1 retry success
       expect(mockHttpClient.get.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
 
@@ -243,7 +235,6 @@ describe('PubMedClient', () => {
         .rejects
         .toThrow('Request to PubMed timed out');
 
-      // Initial + 2 retries = 3 calls
       expect(mockHttpClient.get).toHaveBeenCalledTimes(3);
     });
 
@@ -340,21 +331,15 @@ describe('Article normalization', () => {
         uids: ['999'],
         '999': {
           uid: '999',
-          // Missing title, authors, source, pubdate
         },
       },
     };
 
-    // Mock search strategies in correct order:
-    // 1. First search (Portuguese, no veterinary) - finds article
-    // 2. Second search (Portuguese, with veterinary) - empty (need more results)
-    // 3. Third search (any language) - empty
-    // 4. Fetch summaries
+    // Sequence: 1) first esearch (returns 1 result), 2) veterinary filter esearch (returns 0), 3) esummary
     mockHttpClient.get
-      .mockResolvedValueOnce({ data: searchResponse })  // 1st search finds article
-      .mockResolvedValueOnce({ data: emptySearchResponse })  // 2nd search - empty
-      .mockResolvedValueOnce({ data: emptySearchResponse })  // 3rd search - empty
-      .mockResolvedValueOnce({ data: responseWithMissingFields });  // Summary fetch
+      .mockResolvedValueOnce({ data: searchResponse })
+      .mockResolvedValueOnce({ data: emptySearchResponse })
+      .mockResolvedValueOnce({ data: responseWithMissingFields });
 
     const result = await client.searchArticles(testContext, { term: 'test' });
 
@@ -384,16 +369,11 @@ describe('Article normalization', () => {
       },
     };
 
-    // Mock search strategies in correct order:
-    // 1. First search (Portuguese, no veterinary) - finds article
-    // 2. Second search (Portuguese, with veterinary) - empty (need more results)
-    // 3. Third search (any language) - empty
-    // 4. Fetch summaries
+    // Sequence: 1) first esearch (returns 1 result), 2) veterinary filter esearch (returns 0), 3) esummary
     mockHttpClient.get
-      .mockResolvedValueOnce({ data: searchResponse })  // 1st search finds article
-      .mockResolvedValueOnce({ data: emptySearchResponse })  // 2nd search - empty
-      .mockResolvedValueOnce({ data: emptySearchResponse })  // 3rd search - empty
-      .mockResolvedValueOnce({ data: response });  // Summary fetch
+      .mockResolvedValueOnce({ data: searchResponse })
+      .mockResolvedValueOnce({ data: emptySearchResponse })
+      .mockResolvedValueOnce({ data: response });
 
     const result = await client.searchArticles(testContext, { term: 'test' });
 

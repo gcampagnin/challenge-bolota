@@ -26,7 +26,6 @@ describe('Metrics endpoint', () => {
   });
 
   beforeEach(() => {
-    // Clear metrics before each test
     httpRequestDurationSeconds.reset();
     authLoginAttemptsTotal.reset();
   });
@@ -43,7 +42,6 @@ describe('Metrics endpoint', () => {
     });
 
     it('should include http_request_duration_seconds metric', async () => {
-      // Make a request to trigger the metric
       await request(app).get('/health').expect(200);
 
       const response = await request(app)
@@ -58,7 +56,6 @@ describe('Metrics endpoint', () => {
         .get('/metrics')
         .expect(200);
 
-      // Check for some default Node.js metrics
       expect(response.text).toContain('nodejs_');
       expect(response.text).toContain('process_');
     });

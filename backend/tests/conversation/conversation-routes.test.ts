@@ -1,27 +1,46 @@
-import fs from 'fs';
-import path from 'path';
 import request from 'supertest';
 import { Express } from 'express';
 import axios from 'axios';
 import { createApp } from '../../src/app';
 import { buildConfig } from '../../src/config';
 import { closeDatabaseConnection, DatabaseConnection } from '../../src/infra/persistence/sqlite/sqlite-client';
-import { InventoryLoader } from '../../src/modules/integrations/inventory';
+import { createProductRepository, ProductRepository } from '../../src/infra/persistence/sqlite/product-repository';
+import { InventoryDbLoader } from '../../src/modules/integrations/inventory';
 import { REGULATORY_ALERT } from '../../src/modules/conversation/types';
 import { ConversationServiceImpl } from '../../src/modules/conversation';
 
-// Mock axios for PubMed calls
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
+
+// Mock the openai module to avoid real API calls
+jest.mock('openai', () => {
+  return jest.fn().mockImplementation(() => ({
+    chat: {
+      completions: {
+        create: jest.fn().mockResolvedValue({
+          choices: [{ message: { content: 'Resposta de teste sobre o medicamento.' } }],
+          usage: { total_tokens: 100 },
+        }),
+      },
+    },
+  }));
+});
 
 describe('Conversation routes', () => {
   let app: Express;
   let database: DatabaseConnection;
-  let inventoryLoader: InventoryLoader | undefined;
+  let inventoryLoader: InventoryDbLoader | undefined;
   let conversationService: ConversationServiceImpl | undefined;
+  let productRepository: ProductRepository;
   let veterinaryToken: string;
   let internalToken: string;
-  const testCsvPath = path.join(__dirname, 'test-inventory.csv');
+
+  const testProducts = [
+    { id: '1001', name: 'Amoxicilina 500mg (Antibiotico)', price: 25.90, stock: 150 },
+    { id: '1002', name: 'Apoquel 5.4mg (Dermatologico)', price: 112.00, stock: 30 },
+    { id: '1003', name: 'Simparic 80mg (Antipulgas)', price: 95.50, stock: 0 },
+    { id: '1004', name: 'Dipirona Sodica Vet 20ml', price: 12.90, stock: 200 },
+  ];
 
   const mockSearchResponse = {
     esearchresult: {
@@ -59,24 +78,6 @@ describe('Conversation routes', () => {
     },
   };
 
-  const createTestCsv = () => {
-    fs.writeFileSync(
-      testCsvPath,
-      `id,descricao,preco,estoque
-1001,Amoxicilina 500mg (Antibiotico),25.90,150
-1002,Apoquel 5.4mg (Dermatologico),112.00,30
-1003,Simparic 80mg (Antipulgas),95.50,0
-1004,Dipirona Sodica Vet 20ml,12.90,200`,
-      'utf-8'
-    );
-  };
-
-  const cleanupTestCsv = () => {
-    if (fs.existsSync(testCsvPath)) {
-      fs.unlinkSync(testCsvPath);
-    }
-  };
-
   const setupAxiosMock = () => {
     const mockHttpClient = {
       get: jest.fn().mockImplementation((url: string) => {
@@ -96,19 +97,23 @@ describe('Conversation routes', () => {
   };
 
   beforeAll(async () => {
-    // Setup axios mock
     setupAxiosMock();
 
-    createTestCsv();
-
     const config = buildConfig();
-    config.inventoryCsvPath = testCsvPath;
     app = await createApp(config);
     database = app.locals.database as DatabaseConnection;
-    inventoryLoader = app.locals.inventoryLoader as InventoryLoader | undefined;
+    inventoryLoader = app.locals.inventoryLoader as InventoryDbLoader | undefined;
     conversationService = app.locals.conversationService as ConversationServiceImpl | undefined;
 
-    // Get tokens for testing
+    // Insert test products into the database
+    productRepository = createProductRepository(database.instance);
+    await productRepository.bulkUpsert(testProducts);
+
+    // Reload inventory to pick up the test products
+    if (inventoryLoader) {
+      await inventoryLoader.reload();
+    }
+
     const vetLogin = await request(app)
       .post('/auth/login')
       .send({ username: 'vet@example.com', password: 'vet123' });
@@ -127,7 +132,6 @@ describe('Conversation routes', () => {
     if (inventoryLoader) {
       inventoryLoader.stop();
     }
-    cleanupTestCsv();
     if (database) {
       await closeDatabaseConnection(database);
     }
@@ -212,7 +216,6 @@ describe('Conversation routes', () => {
     let testMessageId: string;
 
     beforeAll(async () => {
-      // Create a conversation to get a valid messageId
       const response = await request(app)
         .post('/api/v1/messages')
         .set('Authorization', `Bearer ${veterinaryToken}`)
@@ -318,7 +321,6 @@ describe('Conversation routes', () => {
 
   describe('End-to-end conversation flow', () => {
     it('should complete full conversation flow: query -> scientific response -> availability check', async () => {
-      // Step 1: Initial query
       const queryResponse = await request(app)
         .post('/api/v1/messages')
         .set('Authorization', `Bearer ${veterinaryToken}`)
@@ -335,7 +337,6 @@ describe('Conversation routes', () => {
 
       const messageId = queryResponse.body.messageId;
 
-      // Step 2: Check availability - use product name from inventory directly
       const availabilityResponse = await request(app)
         .post(`/api/v1/messages/${messageId}/availability`)
         .set('Authorization', `Bearer ${veterinaryToken}`)
@@ -355,30 +356,12 @@ describe('Conversation routes', () => {
 describe('Conversation routes - PubMed error handling', () => {
   let app: Express;
   let database: DatabaseConnection;
-  let inventoryLoader: InventoryLoader | undefined;
+  let inventoryLoader: InventoryDbLoader | undefined;
   let conversationService: ConversationServiceImpl | undefined;
+  let productRepository: ProductRepository;
   let veterinaryToken: string;
-  const testCsvPath = path.join(__dirname, 'test-inventory-error.csv');
-
-  const createTestCsv = () => {
-    fs.writeFileSync(
-      testCsvPath,
-      `id,descricao,preco,estoque
-1001,Amoxicilina 500mg,25.90,150`,
-      'utf-8'
-    );
-  };
-
-  const cleanupTestCsv = () => {
-    if (fs.existsSync(testCsvPath)) {
-      fs.unlinkSync(testCsvPath);
-    }
-  };
 
   beforeAll(async () => {
-    createTestCsv();
-
-    // Setup axios mock to simulate timeout
     const mockHttpClient = {
       get: jest.fn().mockRejectedValue({
         isAxiosError: true,
@@ -393,11 +376,21 @@ describe('Conversation routes - PubMed error handling', () => {
     );
 
     const config = buildConfig();
-    config.inventoryCsvPath = testCsvPath;
     app = await createApp(config);
     database = app.locals.database as DatabaseConnection;
-    inventoryLoader = app.locals.inventoryLoader as InventoryLoader | undefined;
+    inventoryLoader = app.locals.inventoryLoader as InventoryDbLoader | undefined;
     conversationService = app.locals.conversationService as ConversationServiceImpl | undefined;
+
+    // Insert test products into the database
+    productRepository = createProductRepository(database.instance);
+    await productRepository.bulkUpsert([
+      { id: '1001', name: 'Amoxicilina 500mg', price: 25.90, stock: 150 },
+    ]);
+
+    // Reload inventory to pick up the test products
+    if (inventoryLoader) {
+      await inventoryLoader.reload();
+    }
 
     const vetLogin = await request(app)
       .post('/auth/login')
@@ -412,7 +405,6 @@ describe('Conversation routes - PubMed error handling', () => {
     if (inventoryLoader) {
       inventoryLoader.stop();
     }
-    cleanupTestCsv();
     if (database) {
       await closeDatabaseConnection(database);
     }

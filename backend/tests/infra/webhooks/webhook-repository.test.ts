@@ -157,7 +157,6 @@ describe('SqliteWebhookRepository', () => {
     });
 
     it('should return empty array when no entries match type', async () => {
-      // Clear database first with fresh repository
       const freshDb = new sqlite3.Database(':memory:');
       await new Promise<void>((resolve, reject) => {
         freshDb.run(`
@@ -291,7 +290,6 @@ describe('SqliteWebhookRepository', () => {
     });
 
     it('should return zeros for empty database', async () => {
-      // Create fresh database with proper async setup
       const freshDb = new sqlite3.Database(':memory:');
       await new Promise<void>((resolve, reject) => {
         freshDb.run(`

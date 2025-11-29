@@ -109,7 +109,6 @@ describe('ConversationService', () => {
       expect(response.type).toBe('scientific');
       expect(response.articles).toHaveLength(0);
       expect(response.content).toContain('Não foram encontrados');
-      // followUp is now always included to allow inventory check
       expect(response.followUp).toBeDefined();
       expect(response.followUp?.question).toContain('disponibilidade');
     });
@@ -228,23 +227,19 @@ describe('ConversationService', () => {
     });
 
     it('should clean up state after availability check', async () => {
-      // First, create a state
       mockPubMedClient.searchArticles.mockResolvedValue(createMockEvidence(1));
       const msgResponse = await service.handleMessage(testContext, {
         message: 'amoxicilina',
       });
 
-      // Verify state exists
       expect(stateStore.get(msgResponse.messageId)).toBeDefined();
 
-      // Trigger availability check
       mockInventoryGateway.findByName.mockResolvedValue(createMockInventoryMatch());
       await service.triggerAvailabilityCheck(testContext, {
         messageId: msgResponse.messageId,
         productName: 'Amoxicilina',
       });
 
-      // Verify state was cleaned up
       expect(stateStore.get(msgResponse.messageId)).toBeNull();
     });
 
@@ -265,7 +260,6 @@ describe('ConversationService', () => {
       const match = createMockInventoryMatch();
       mockInventoryGateway.findByName.mockResolvedValue(match);
 
-      // Call without prior message
       const response = await service.triggerAvailabilityCheck(testContext, {
         messageId: 'non-existent-msg',
         productName: 'Amoxicilina',
@@ -278,7 +272,6 @@ describe('ConversationService', () => {
     it('should validate confirmation if provided', async () => {
       mockInventoryGateway.findByName.mockResolvedValue(createMockInventoryMatch());
 
-      // Positive confirmation
       const positiveResponse = await service.triggerAvailabilityCheck(testContext, {
         messageId: 'test-msg',
         productName: 'Amoxicilina',
@@ -287,7 +280,6 @@ describe('ConversationService', () => {
 
       expect(positiveResponse.availability.found).toBe(true);
 
-      // Negative confirmation - should still proceed
       const negativeResponse = await service.triggerAvailabilityCheck(testContext, {
         messageId: 'test-msg',
         productName: 'Amoxicilina',

@@ -100,12 +100,10 @@ describe('AuthRateLimiter', () => {
 
       expect(shortWindowLimiter.getAttemptCount('test-ip')).toBe(2);
 
-      // Wait for window to expire
       await new Promise((resolve) => setTimeout(resolve, 60));
 
       shortWindowLimiter.recordFailedAttempt('test-ip');
 
-      // Counter should have been reset
       expect(shortWindowLimiter.getAttemptCount('test-ip')).toBe(1);
     });
 
@@ -121,7 +119,6 @@ describe('AuthRateLimiter', () => {
 
       expect(shortBlockLimiter.isBlocked('test-ip')).toBe(true);
 
-      // Wait for block to expire
       await new Promise((resolve) => setTimeout(resolve, 60));
 
       expect(shortBlockLimiter.isBlocked('test-ip')).toBe(false);
@@ -145,7 +142,6 @@ describe('AuthRateLimiter', () => {
     });
 
     beforeEach(() => {
-      // Clear rate limiter between tests
       authRateLimiter.clearAll();
     });
 
@@ -159,19 +155,16 @@ describe('AuthRateLimiter', () => {
     });
 
     it('should track failed login attempts', async () => {
-      // First failed attempt
       await request(app)
         .post('/auth/login')
         .send({ username: 'vet@example.com', password: 'wrong' })
         .expect(401);
 
-      // Second failed attempt
       await request(app)
         .post('/auth/login')
         .send({ username: 'vet@example.com', password: 'wrong' })
         .expect(401);
 
-      // Should still allow attempts (not at limit yet with default 5)
       const response = await request(app)
         .post('/auth/login')
         .send({ username: 'vet@example.com', password: 'vet123' })
@@ -181,7 +174,6 @@ describe('AuthRateLimiter', () => {
     });
 
     it('should block after 5 consecutive failed attempts', async () => {
-      // Create 5 failed attempts
       for (let i = 0; i < 5; i++) {
         await request(app)
           .post('/auth/login')
@@ -189,7 +181,6 @@ describe('AuthRateLimiter', () => {
           .expect(401);
       }
 
-      // 6th attempt should be rate limited
       const response = await request(app)
         .post('/auth/login')
         .send({ username: 'blocked-user@example.com', password: 'any' })
@@ -201,7 +192,6 @@ describe('AuthRateLimiter', () => {
     });
 
     it('should include retry-after information in rate limit response', async () => {
-      // Create 5 failed attempts
       for (let i = 0; i < 5; i++) {
         await request(app)
           .post('/auth/login')
@@ -219,7 +209,6 @@ describe('AuthRateLimiter', () => {
     });
 
     it('should reset rate limit after successful login', async () => {
-      // Create 3 failed attempts
       for (let i = 0; i < 3; i++) {
         await request(app)
           .post('/auth/login')
@@ -227,13 +216,11 @@ describe('AuthRateLimiter', () => {
           .expect(401);
       }
 
-      // Successful login should reset the counter
       await request(app)
         .post('/auth/login')
         .send({ username: 'vet@example.com', password: 'vet123' })
         .expect(200);
 
-      // Should be able to fail again without being blocked
       for (let i = 0; i < 3; i++) {
         await request(app)
           .post('/auth/login')
@@ -241,7 +228,6 @@ describe('AuthRateLimiter', () => {
           .expect(401);
       }
 
-      // 4th fail should still be allowed (not at 5 yet)
       const response = await request(app)
         .post('/auth/login')
         .send({ username: 'vet@example.com', password: 'wrong' })

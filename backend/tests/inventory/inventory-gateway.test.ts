@@ -215,7 +215,6 @@ describe('InventoryGateway', () => {
       const result = await gateway.findByName(testContext, 'Test');
 
       expect(result).not.toBeNull();
-      // No audit recorded since repository is null
     });
   });
 });

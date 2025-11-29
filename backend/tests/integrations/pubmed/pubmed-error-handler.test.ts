@@ -142,7 +142,6 @@ describe('PubMed Error Handler', () => {
   });
 });
 
-// Helper function to create error with PubMed error property
 function createErrorWithPubMedCode(
   code: PubMedError['code'],
   message: string,

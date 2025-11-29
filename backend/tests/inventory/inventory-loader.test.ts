@@ -168,7 +168,6 @@ describe('InventoryLoader', () => {
       const products = loader.findSimilar('Amoxicilina');
       const stockValues = products.map((p) => p.stock);
 
-      // Check that products with stock > 0 come before products with stock = 0
       const firstZeroStockIndex = stockValues.findIndex((s) => s === 0);
       if (firstZeroStockIndex !== -1) {
         const nonZeroAfter = stockValues.slice(firstZeroStockIndex + 1).some((s) => s > 0);
@@ -237,7 +236,6 @@ describe('InventoryLoader', () => {
       let products = loader.getAllProducts();
       expect(products[0].name).toBe('Original Product');
 
-      // Modify CSV
       createTestCsv(`id,descricao,preco,estoque
 1001,Updated Product,15.00,10`);
 
@@ -262,7 +260,6 @@ describe('InventoryLoader', () => {
       const snapshot1 = loader.getSnapshot();
       const originalTime = snapshot1!.loadedAt;
 
-      // Wait a bit to ensure timestamp changes
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       await loader.reload();

@@ -132,7 +132,6 @@ describe('SqliteAvailabilityAuditRepository', () => {
 
   describe('findByProductId', () => {
     beforeEach(async () => {
-      // Insert test data
       const baseDate = new Date('2024-01-01T10:00:00Z');
       const audits: AvailabilityAudit[] = [
         {
@@ -173,7 +172,6 @@ describe('SqliteAvailabilityAuditRepository', () => {
       const results = await repository.findByProductId('1001');
 
       expect(results).toHaveLength(2);
-      // Should be ordered by created_at DESC
       expect(results[0].id).toBe('audit-p1-2');
       expect(results[1].id).toBe('audit-p1-1');
     });
@@ -306,7 +304,6 @@ describe('SqliteAvailabilityAuditRepository', () => {
       const since = new Date('2024-01-15T09:00:00Z');
       const count = await repository.countByStatus('available', since);
 
-      // Only the second available audit should be counted
       expect(count).toBe(1);
     });
 
