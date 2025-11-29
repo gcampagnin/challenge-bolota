@@ -5,6 +5,13 @@ export interface AuthCredentials {
   password: string;
 }
 
+export interface RegisterInput {
+  username: string;
+  password: string;
+  name: string;
+  role: UserRole;
+}
+
 export interface AuthenticatedUser {
   id: string;
   username: string;

@@ -6,7 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AlertCircle, Loader2, Stethoscope } from 'lucide-react';
 
-export function LoginPage() {
+interface LoginPageProps {
+  onGoToRegister?: () => void;
+}
+
+export function LoginPage({ onGoToRegister }: LoginPageProps) {
   const { login, isLoading, error } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -24,7 +28,6 @@ export function LoginPage() {
     try {
       await login({ username: username.trim(), password });
     } catch {
-      // Error is handled by auth context
     }
   };
 
@@ -32,7 +35,6 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-emerald-950 via-slate-900 to-cyan-950 flex items-center justify-center p-4">
-      {/* Background pattern */}
       <div className="absolute inset-0 opacity-10">
         <div
           className="absolute inset-0"
@@ -118,7 +120,18 @@ export function LoginPage() {
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-xs text-slate-500">
+          {onGoToRegister && (
+            <div className="mt-6 text-center">
+              <button
+                onClick={onGoToRegister}
+                className="text-sm text-emerald-400 hover:text-emerald-300 transition-colors"
+              >
+                Não tem uma conta? Cadastre-se
+              </button>
+            </div>
+          )}
+
+          <p className="mt-4 text-center text-xs text-slate-500">
             Acesso exclusivo para veterinários e equipe autorizada
           </p>
         </CardContent>

@@ -2,6 +2,7 @@ import type {
   AuthCredentials,
   AuthToken,
   AuthenticatedUser,
+  RegisterInput,
   ConversationInput,
   ConversationResponse,
   AvailabilityRequest,
@@ -54,13 +55,21 @@ const handleResponse = async <T>(response: Response): Promise<T> => {
   return response.json() as Promise<T>;
 };
 
-// Auth API
 export const authApi = {
   login: async (credentials: AuthCredentials): Promise<AuthToken> => {
     const response = await fetch(`${API_BASE_URL}/auth/login`, {
       method: 'POST',
       headers: createHeaders(false),
       body: JSON.stringify(credentials),
+    });
+    return handleResponse<AuthToken>(response);
+  },
+
+  register: async (input: RegisterInput): Promise<AuthToken> => {
+    const response = await fetch(`${API_BASE_URL}/auth/register`, {
+      method: 'POST',
+      headers: createHeaders(false),
+      body: JSON.stringify(input),
     });
     return handleResponse<AuthToken>(response);
   },
@@ -74,7 +83,6 @@ export const authApi = {
   },
 };
 
-// Conversation API
 export const conversationApi = {
   sendMessage: async (input: ConversationInput): Promise<ConversationResponse> => {
     const response = await fetch(`${API_BASE_URL}/api/v1/messages`, {
@@ -101,7 +109,6 @@ export const conversationApi = {
   },
 };
 
-// Health API
 export const healthApi = {
   check: async (): Promise<{ status: string }> => {
     const response = await fetch(`${API_BASE_URL}/health`, {

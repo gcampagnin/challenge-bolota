@@ -1,10 +1,15 @@
+import { useState } from 'react';
 import { AuthProvider, useAuth } from '@/contexts/auth-context';
 import { LoginPage } from '@/components/auth/login-page';
+import { RegisterPage } from '@/components/auth/register-page';
 import { ChatPage } from '@/components/chat';
 import { Loader2 } from 'lucide-react';
 
+type AuthView = 'login' | 'register';
+
 function AppContent() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, loginWithToken } = useAuth();
+  const [authView, setAuthView] = useState<AuthView>('login');
 
   if (isLoading) {
     return (
@@ -17,7 +22,22 @@ function AppContent() {
     );
   }
 
-  return isAuthenticated ? <ChatPage /> : <LoginPage />;
+  if (isAuthenticated) {
+    return <ChatPage />;
+  }
+
+  if (authView === 'register') {
+    return (
+      <RegisterPage
+        onRegisterSuccess={(token, user) => {
+          loginWithToken(token, user);
+        }}
+        onBackToLogin={() => setAuthView('login')}
+      />
+    );
+  }
+
+  return <LoginPage onGoToRegister={() => setAuthView('register')} />;
 }
 
 function App() {

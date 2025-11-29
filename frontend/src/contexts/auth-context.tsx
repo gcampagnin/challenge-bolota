@@ -6,11 +6,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AuthCredentials, AuthenticatedUser, AuthState } from '@/types';
+import type { AuthCredentials, AuthenticatedUser, AuthState, RegisterInput } from '@/types';
 import { authApi, ApiError } from '@/lib/api-client';
 
 interface AuthContextValue extends AuthState {
   login: (credentials: AuthCredentials) => Promise<void>;
+  register: (input: RegisterInput) => Promise<void>;
+  loginWithToken: (token: string, user: AuthenticatedUser) => void;
   logout: () => void;
   error: string | null;
 }
@@ -30,7 +32,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Load stored auth on mount
   useEffect(() => {
     const storedToken = localStorage.getItem(AUTH_TOKEN_KEY);
     const storedUser = localStorage.getItem(AUTH_USER_KEY);
@@ -41,7 +42,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setToken(storedToken);
         setUser(parsedUser);
 
-        // Validate token by fetching profile
         authApi
           .getProfile()
           .then(({ user: validatedUser }) => {
@@ -49,7 +49,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
             localStorage.setItem(AUTH_USER_KEY, JSON.stringify(validatedUser));
           })
           .catch(() => {
-            // Token invalid, clear auth
             localStorage.removeItem(AUTH_TOKEN_KEY);
             localStorage.removeItem(AUTH_USER_KEY);
             setToken(null);
@@ -88,6 +87,38 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, []);
 
+  const register = useCallback(async (input: RegisterInput) => {
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const result = await authApi.register(input);
+      localStorage.setItem(AUTH_TOKEN_KEY, result.token);
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user));
+      setToken(result.token);
+      setUser(result.user);
+    } catch (err) {
+      const message =
+        err instanceof ApiError && err.status === 409
+          ? 'Este e-mail já está cadastrado.'
+          : err instanceof ApiError && err.status === 400
+          ? 'Dados inválidos. Verifique as informações.'
+          : 'Erro ao criar conta. Tente novamente.';
+      setError(message);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const loginWithToken = useCallback((newToken: string, newUser: AuthenticatedUser) => {
+    localStorage.setItem(AUTH_TOKEN_KEY, newToken);
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(newUser));
+    setToken(newToken);
+    setUser(newUser);
+    setError(null);
+  }, []);
+
   const logout = useCallback(() => {
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(AUTH_USER_KEY);
@@ -102,6 +133,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     isAuthenticated: !!token && !!user,
     isLoading,
     login,
+    register,
+    loginWithToken,
     logout,
     error,
   };
