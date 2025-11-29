@@ -3,6 +3,7 @@ import { AppConfig } from '../config';
 import { AuthService } from '../modules/auth/auth-service';
 import { InventoryGateway } from '../modules/integrations/inventory/types';
 import { PubMedClient } from '../modules/integrations/pubmed/types';
+import { OpenAIClient } from '../modules/integrations/openai/types';
 import { WebhookDispatcher } from '../infra/webhooks/types';
 import { createAuthRouter } from './auth.routes';
 import { createHealthRouter } from './health.routes';
@@ -16,6 +17,7 @@ interface RouterDependencies {
   inventoryGateway?: InventoryGateway;
   pubMedClient?: PubMedClient;
   webhookDispatcher?: WebhookDispatcher;
+  openAIClient?: OpenAIClient;
 }
 
 interface RootRouterResult {
@@ -29,6 +31,7 @@ export const createRootRouter = ({
   inventoryGateway,
   pubMedClient,
   webhookDispatcher,
+  openAIClient,
 }: RouterDependencies): RootRouterResult => {
   const router = Router();
   let conversationService: RootRouterResult['conversationService'];
@@ -47,6 +50,7 @@ export const createRootRouter = ({
       pubMedClient,
       inventoryGateway,
       webhookDispatcher,
+      openAIClient,
     });
     router.use('/api/v1/messages', conversationResult.router);
     conversationService = conversationResult.conversationService;

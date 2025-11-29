@@ -2,6 +2,8 @@ import cors from 'cors';
 import express, { Express } from 'express';
 import { AppConfig } from './config';
 import { createDatabaseConnection, DatabaseConnection } from './infra/persistence/sqlite/sqlite-client';
+import { createUserRepository } from './infra/persistence/sqlite/user-repository';
+import { createProductRepository } from './infra/persistence/sqlite/product-repository';
 import { metricsMiddleware, structuredLogger, inventoryCacheHydrationTotal } from './infra/monitoring';
 import { createWebhookRepository, createWebhookDispatcher, WebhookDispatcher } from './infra/webhooks';
 import { errorHandler } from './middlewares/error-handler';
@@ -9,11 +11,12 @@ import { requestLogger } from './middlewares/request-logger';
 import { AuthService } from './modules/auth/auth-service';
 import {
   InventoryGateway,
-  InventoryLoader,
+  InventoryDbLoader,
   InventoryGatewayImpl,
   createAvailabilityAuditRepository,
 } from './modules/integrations/inventory';
 import { PubMedClient, createPubMedClient } from './modules/integrations/pubmed';
+import { OpenAIClient, createOpenAIClient } from './modules/integrations/openai';
 import { createRootRouter } from './routes';
 
 export interface ApplicationContext {
@@ -21,9 +24,10 @@ export interface ApplicationContext {
   database: DatabaseConnection;
   authService: AuthService;
   inventoryGateway?: InventoryGateway;
-  inventoryLoader?: InventoryLoader;
+  inventoryLoader?: InventoryDbLoader;
   pubMedClient?: PubMedClient;
   webhookDispatcher?: WebhookDispatcher;
+  openAIClient?: OpenAIClient;
 }
 
 export interface CreateAppOptions {
@@ -36,17 +40,22 @@ export const createApp = async (
   options: CreateAppOptions = {}
 ): Promise<Express> => {
   const database = createDatabaseConnection(config.databasePath);
+
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  const userRepository = createUserRepository(database.instance);
+  const productRepository = createProductRepository(database.instance);
+
   const authService = new AuthService({
     secret: config.jwtSecret,
     expiresIn: config.jwtExpiresIn,
+    userRepository,
     users: config.allowedUsers,
   });
 
-  // Initialize webhook dispatcher
   const webhookRepository = createWebhookRepository(database.instance);
   const webhookDispatcher = createWebhookDispatcher(webhookRepository);
 
-  // Initialize PubMed client
   let pubMedClient: PubMedClient | undefined;
   if (!options.skipPubMedInit) {
     pubMedClient = createPubMedClient({
@@ -59,21 +68,35 @@ export const createApp = async (
     });
   }
 
-  // Initialize inventory gateway
+  const openAIClient = createOpenAIClient({
+    apiKey: process.env.PERPLEXITY_API_KEY,
+    model: process.env.PERPLEXITY_MODEL || 'sonar',
+    maxTokens: parseInt(process.env.PERPLEXITY_MAX_TOKENS || '2000', 10),
+    temperature: parseFloat(process.env.PERPLEXITY_TEMPERATURE || '0.7'),
+  });
+  if (openAIClient.isAvailable()) {
+    structuredLogger.info('Perplexity AI client initialized successfully - AI responses enabled', {
+      eventType: 'perplexity_init',
+      model: process.env.PERPLEXITY_MODEL || 'sonar',
+    });
+  } else {
+    structuredLogger.warn('Perplexity AI client not available - using fallback responses', {
+      eventType: 'perplexity_init_skipped',
+    });
+  }
+
   let inventoryGateway: InventoryGateway | undefined;
-  let inventoryLoader: InventoryLoader | undefined;
+  let inventoryLoader: InventoryDbLoader | undefined;
 
   if (!options.skipInventoryInit) {
     const auditRepository = createAvailabilityAuditRepository(database.instance);
-    inventoryLoader = new InventoryLoader({
-      csvPath: config.inventoryCsvPath,
-    });
+    inventoryLoader = new InventoryDbLoader(productRepository);
 
     try {
       await inventoryLoader.initialize();
       inventoryGateway = new InventoryGatewayImpl(inventoryLoader, auditRepository);
       inventoryCacheHydrationTotal.labels('success').inc();
-      structuredLogger.info('Inventory gateway initialized successfully', {
+      structuredLogger.info('Inventory gateway initialized from database successfully', {
         eventType: 'inventory_init',
       });
     } catch (error) {
@@ -82,7 +105,6 @@ export const createApp = async (
         eventType: 'inventory_init_error',
         error: error instanceof Error ? error.message : 'Unknown error',
       });
-      // Continue without inventory - it can be loaded later via reload endpoint
     }
   }
 
@@ -93,6 +115,7 @@ export const createApp = async (
   app.locals.inventoryLoader = inventoryLoader;
   app.locals.pubMedClient = pubMedClient;
   app.locals.webhookDispatcher = webhookDispatcher;
+  app.locals.openAIClient = openAIClient;
 
   app.use(cors());
   app.use(express.json());
@@ -106,6 +129,7 @@ export const createApp = async (
     inventoryGateway,
     pubMedClient,
     webhookDispatcher,
+    openAIClient,
   });
   app.locals.conversationService = conversationService;
   app.use(router);

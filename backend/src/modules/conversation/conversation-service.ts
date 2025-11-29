@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { PubMedClient, ScientificArticle } from '../integrations/pubmed/types';
 import { InventoryGateway } from '../integrations/inventory/types';
+import { OpenAIClient, VeterinaryQuestion } from '../integrations/openai/types';
 import { WebhookDispatcher, createWebhookEvent, trackWebhookOperation } from '../../infra/webhooks';
 import { IntentDetector } from './intent-detector';
 import { ConversationStateStore } from './conversation-state-store';
@@ -25,6 +26,7 @@ interface ConversationServiceDependencies {
   webhookDispatcher?: WebhookDispatcher;
   stateStore?: ConversationStateStore;
   intentDetector?: IntentDetector;
+  openAIClient?: OpenAIClient;
 }
 
 export class ConversationServiceImpl {
@@ -33,6 +35,7 @@ export class ConversationServiceImpl {
   private readonly webhookDispatcher?: WebhookDispatcher;
   private readonly stateStore: ConversationStateStore;
   private readonly intentDetector: IntentDetector;
+  private readonly openAIClient?: OpenAIClient;
 
   constructor(deps: ConversationServiceDependencies) {
     this.pubMedClient = deps.pubMedClient;
@@ -40,12 +43,9 @@ export class ConversationServiceImpl {
     this.webhookDispatcher = deps.webhookDispatcher;
     this.stateStore = deps.stateStore ?? new ConversationStateStore();
     this.intentDetector = deps.intentDetector ?? new IntentDetector();
+    this.openAIClient = deps.openAIClient;
   }
 
-  /**
-   * Handles incoming message and returns scientific information.
-   * After returning articles, stores state for potential availability check.
-   */
   public async handleMessage(
     ctx: RequestContext,
     input: ConversationInput
@@ -62,10 +62,8 @@ export class ConversationServiceImpl {
     });
 
     try {
-      // Extract medication name from message
       const medicationName = this.intentDetector.extractMedicationName(input.message) ?? input.message;
 
-      // Create webhook event for tracking
       const webhookEvent = createWebhookEvent({
         type: 'pubmed_request',
         payload: {
@@ -75,7 +73,6 @@ export class ConversationServiceImpl {
         },
       });
 
-      // Track webhook and execute PubMed search
       let evidence;
       if (this.webhookDispatcher) {
         evidence = await trackWebhookOperation(
@@ -97,7 +94,6 @@ export class ConversationServiceImpl {
 
       const duration = Date.now() - startTime;
 
-      // Handle case with no articles found
       if (evidence.articles.length === 0) {
         conversationResponseLatencySeconds.labels('scientific').observe(duration / 1000);
         structuredLogger.info('No articles found', {
@@ -108,11 +104,15 @@ export class ConversationServiceImpl {
           durationMs: duration,
         });
 
-        // Generate explanation even without articles
-        const medicationExplanation = generateMedicationExplanation(medicationName, evidence.articles, input.species);
-        const scientificContent = this.buildScientificContent(medicationName, medicationExplanation, evidence.articles);
+        let scientificContent: string;
+        if (this.openAIClient?.isAvailable()) {
+          const aiResponse = await this.generateAIResponse(input.message, medicationName, [], input.species);
+          scientificContent = aiResponse;
+        } else {
+          const medicationExplanation = generateMedicationExplanation(medicationName, evidence.articles, input.species);
+          scientificContent = this.buildScientificContent(medicationName, medicationExplanation, evidence.articles);
+        }
 
-        // Store state for potential availability check even when no articles found
         const state: ConversationState = {
           messageId,
           userId: ctx.userId ?? 'anonymous',
@@ -120,20 +120,21 @@ export class ConversationServiceImpl {
           scientificContent,
           articles: evidence.articles,
           createdAt: new Date(),
-          expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 min TTL
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000),
         };
         this.stateStore.set(state);
 
         return this.buildNoResultsResponse(messageId, medicationName, scientificContent);
       }
 
-      // Generate brief explanation about the medication based on PubMed articles
-      const medicationExplanation = generateMedicationExplanation(medicationName, evidence.articles, input.species);
+      let scientificContent: string;
+      if (this.openAIClient?.isAvailable()) {
+        scientificContent = await this.generateAIResponse(input.message, medicationName, evidence.articles, input.species);
+      } else {
+        const medicationExplanation = generateMedicationExplanation(medicationName, evidence.articles, input.species);
+        scientificContent = this.buildScientificContent(medicationName, medicationExplanation, evidence.articles);
+      }
 
-      // Build scientific content with explanation and articles
-      const scientificContent = this.buildScientificContent(medicationName, medicationExplanation, evidence.articles);
-
-      // Store state for potential availability check
       const state: ConversationState = {
         messageId,
         userId: ctx.userId ?? 'anonymous',
@@ -141,7 +142,7 @@ export class ConversationServiceImpl {
         scientificContent,
         articles: evidence.articles,
         createdAt: new Date(),
-        expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 min TTL
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
       };
       this.stateStore.set(state);
 
@@ -170,10 +171,6 @@ export class ConversationServiceImpl {
     }
   }
 
-  /**
-   * Triggers availability check after user confirmation.
-   * Retrieves stored state and queries inventory.
-   */
   public async triggerAvailabilityCheck(
     ctx: RequestContext,
     payload: AvailabilityRequest
@@ -187,7 +184,6 @@ export class ConversationServiceImpl {
       productName: payload.productName,
     });
 
-    // Validate confirmation if provided
     if (payload.confirmation) {
       const isConfirmed = this.intentDetector.isPositiveConfirmation(payload.confirmation);
       if (!isConfirmed) {
@@ -199,7 +195,6 @@ export class ConversationServiceImpl {
       }
     }
 
-    // Retrieve stored state (optional - we can proceed without it)
     const state = this.stateStore.get(payload.messageId);
     if (state) {
       structuredLogger.info('Conversation state retrieved', {
@@ -209,14 +204,12 @@ export class ConversationServiceImpl {
       });
     }
 
-    // Use product name from payload or stored state
     const productName = payload.productName || state?.productName;
     if (!productName) {
       return this.buildAvailabilityErrorResponse(payload.messageId, 'Product name is required');
     }
 
     try {
-      // Create webhook event for tracking
       const webhookEvent = createWebhookEvent({
         type: 'inventory_request',
         payload: {
@@ -226,7 +219,6 @@ export class ConversationServiceImpl {
         timeoutMs: 2000,
       });
 
-      // Track webhook and execute inventory lookup
       let match;
       if (this.webhookDispatcher) {
         match = await trackWebhookOperation(
@@ -240,12 +232,10 @@ export class ConversationServiceImpl {
 
       const duration = Date.now() - startTime;
 
-      // Clean up state after use
       if (state) {
         this.stateStore.delete(payload.messageId);
       }
 
-      // Build availability response
       const availabilityInfo = this.buildAvailabilityInfo(productName, match);
 
       conversationResponseLatencySeconds.labels('availability').observe(duration / 1000);
@@ -283,18 +273,66 @@ export class ConversationServiceImpl {
     }
   }
 
-  /**
-   * Retrieves the state store for testing purposes.
-   */
   public getStateStore(): ConversationStateStore {
     return this.stateStore;
   }
 
-  /**
-   * Stops the service and cleans up resources.
-   */
   public stop(): void {
     this.stateStore.stop();
+  }
+
+  private async generateAIResponse(
+    originalQuestion: string,
+    medicationName: string,
+    articles: ScientificArticle[],
+    species?: 'canine' | 'feline' | 'equine'
+  ): Promise<string> {
+    if (!this.openAIClient) {
+      return generateMedicationExplanation(medicationName, articles, species);
+    }
+
+    try {
+      const question: VeterinaryQuestion = {
+        question: originalQuestion,
+        species: species || 'general',
+        articles: articles.map(a => ({
+          title: a.title,
+          summary: a.summary || '',
+        })),
+      };
+
+      const response = await this.openAIClient.generateVeterinaryResponse(question);
+
+      let content = response.answer;
+
+      if (articles.length > 0) {
+        content += '\n\n---\n\n';
+        content += `📚 **Referências Científicas (PubMed):**\n\n`;
+        articles.slice(0, 5).forEach((article, index) => {
+          const authors = article.authors.length > 0
+            ? article.authors.slice(0, 3).join(', ') + (article.authors.length > 3 ? ' et al.' : '')
+            : 'Autores não disponíveis';
+          content += `${index + 1}. **${article.title}**\n`;
+          content += `   _${authors}_ (${article.publicationDate || 'Data não disponível'})\n`;
+          if (article.link) {
+            content += `   🔗 [Ver no PubMed](${article.link})\n`;
+          }
+          content += '\n';
+        });
+      }
+
+      return content;
+    } catch (error) {
+      structuredLogger.error('AI response generation failed, using fallback', {
+        eventType: 'ai_response_fallback',
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+      return this.buildScientificContent(
+        medicationName,
+        generateMedicationExplanation(medicationName, articles, species),
+        articles
+      );
+    }
   }
 
   private buildScientificContent(
@@ -310,7 +348,6 @@ export class ConversationServiceImpl {
       const articleList = articles
         .slice(0, 5)
         .map((article, index) => {
-          // Format article title (keep original but add context)
           const title = article.title || 'Artigo sem título';
           const authors = article.authors.length > 0
             ? article.authors.slice(0, 3).join(', ') + (article.authors.length > 3 ? ' et al.' : '')
