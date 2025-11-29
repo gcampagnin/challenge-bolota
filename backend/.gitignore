@@ -1,9 +1,12 @@
 node_modules/
 dist/
+# Environment files - ignore .env but keep .env_example
 .env
 .env.local
 .env.production
 .env.test
+# Explicitly don't ignore .env_example
+!.env_example
 *.log
 npm-debug.log*
 .DS_Store

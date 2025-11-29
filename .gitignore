@@ -15,12 +15,6 @@ dist/
 build/
 **/build/
 
-# Environment files
-.env
-.env.local
-.env.production
-.env.test
-
 # Logs
 *.log
 npm-debug.log*
